@@ -1,26 +1,58 @@
+import {
+    auth,
+    db,
+    signInWithEmailAndPassword,
+    doc,
+    getDoc
+} from "./firebase.js";
 
 const loginForm = document.getElementById("loginForm");
 
-loginForm.addEventListener("submit", function (event) {
-    event.preventDefault();
+if (loginForm) {
+    loginForm.addEventListener("submit", async function (event) {
+        event.preventDefault();
 
-    const username = document.getElementById("username").value.trim();
-    const password = document.getElementById("password").value;
-    const error = document.getElementById("loginError");
+        const email = document.getElementById("username").value.trim();
+        const password = document.getElementById("password").value;
+        const error = document.getElementById("loginError");
 
-    error.textContent = "";
+        error.textContent = "";
 
-    // Tài khoản demo
-    const correctUsername = "admin";
-    const correctPassword = "123456";
+        try {
+            const credential = await signInWithEmailAndPassword(
+                auth,
+                email,
+                password
+            );
 
-    if (
-        username === correctUsername &&
-        password === correctPassword
-    ) {
-        sessionStorage.setItem("kennyLoggedIn", "true");
-        window.location.href = "family.html";
-    } else {
-        error.textContent = "Username or password is incorrect.";
-    }
-});
+            const user = credential.user;
+
+            const roleRef = doc(db, "roles", user.uid);
+            const roleSnapshot = await getDoc(roleRef);
+
+            const role = roleSnapshot.exists() &&
+                roleSnapshot.data().role === "admin"
+                ? "admin"
+                : "member";
+
+            sessionStorage.setItem("kennyLoggedIn", "true");
+            sessionStorage.setItem("kennyUserRole", role);
+            sessionStorage.setItem("kennyUserId", user.uid);
+
+            window.location.href = "family.html";
+
+        } catch (err) {
+            console.error("Login error:", err);
+
+            if (
+                err.code === "auth/invalid-credential" ||
+                err.code === "auth/wrong-password" ||
+                err.code === "auth/user-not-found"
+            ) {
+                error.textContent = "Email hoặc mật khẩu không chính xác.";
+            } else {
+                error.textContent = "Đăng nhập thất bại. Vui lòng thử lại.";
+            }
+        }
+    });
+}
