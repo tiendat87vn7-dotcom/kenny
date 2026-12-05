@@ -1,0 +1,562 @@
+
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kenny | Family Management</title>
+    <link rel="stylesheet" href="css/family.css">
+    <link rel="stylesheet" href="css/family-tree.css">
+    <link rel="stylesheet" href="css/language.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+<script>
+    if (sessionStorage.getItem("kennyLoggedIn") !== "true") {
+        window.location.href = "index.html";
+    }
+</script>
+
+<div class="app">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-logo">K</div>
+            <div class="brand-text">
+                <strong>KENNY</strong>
+                <span>FAMILY MANAGEMENT</span>
+            </div>
+        </div>
+
+        <nav class="sidebar-menu">
+            <a href="#overview" class="nav-link active" data-section="overview">
+                <span class="menu-icon">▦</span>
+                <span>Dashboard</span>
+            </a>
+            <a href="#tree" class="nav-link" data-section="tree">
+                <span class="menu-icon">♧</span>
+                <span>Family Tree</span>
+            </a>
+            <a href="#members" class="nav-link" data-section="members">
+                <span class="menu-icon">♙</span>
+                <span>Family Members</span>
+            </a>
+        </nav>
+
+        <div class="menu-caption menu-caption-spaced">MANAGEMENT</div>
+
+        <nav class="sidebar-menu">
+            <a href="#memories" class="nav-link" data-section="memories">
+                <span class="menu-icon">▧</span>
+                <span>Family Memories</span>
+            </a>
+            <a href="#other" class="nav-link" data-section="other" id="otherNavLink" hidden>
+                <span class="menu-icon">⋯</span>
+                <span>Khác</span>
+            </a>
+            <a href="#settings" class="nav-link" data-section="settings">
+                <span class="menu-icon">⚙</span>
+                <span>Settings</span>
+            </a>
+        </nav>
+
+        <div class="sidebar-spacer"></div>
+
+        <div class="sidebar-help">
+            <div class="help-symbol">✦</div>
+            <strong>Family Heritage</strong>
+            <p>Preserve your story. Connect every generation.</p>
+        </div>
+
+        <button id="logoutButton" class="logout-button">
+            <span>↪</span> Sign Out
+        </button>
+
+        <div class="sidebar-version">KENNY FAMILY TREE · VERSION 1.0</div>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="mobile-menu-button" type="button" aria-label="Menu">☰</button>
+                <div>
+                    <div class="breadcrumb">KENNY <span>/</span> <b id="breadcrumbName">DASHBOARD</b></div>
+                    <h1 id="pageTitle">Dashboard</h1>
+                    <p id="pageSubtitle">Welcome back. Here is your family overview.</p>
+                </div>
+            </div>
+
+            <div class="topbar-right">
+                <label class="language-picker" for="languageSelect" title="Chọn ngôn ngữ">
+                    <span aria-hidden="true">🌐</span>
+                    <select id="languageSelect" aria-label="Language">
+                        <option value="vi">Tiếng Việt</option>
+                        <option value="en">English</option>
+                    </select>
+                </label>
+                <label class="global-search">
+                    <span>⌕</span>
+                    <input type="search" id="globalSearch" placeholder="Search family members...">
+                    <kbd>⌘ K</kbd>
+                </label>
+
+                <button class="top-icon-button" type="button" aria-label="Notifications">
+                    ♧
+                    <i></i>
+                </button>
+
+                <div class="topbar-divider"></div>
+
+                <div class="admin-profile">
+                    <div class="admin-avatar">A</div>
+                    <div class="admin-details">
+                        <strong>Administrator</strong>
+                        <span>Family Owner</span>
+                    </div>
+                    <span class="profile-chevron">⌄</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- DASHBOARD -->
+        <section id="overview" class="page-section">
+
+            <div class="welcome-panel">
+                <div class="welcome-content">
+                    <span class="welcome-tag">FAMILY MANAGEMENT SYSTEM</span>
+                    <h2>Your family story,<br>all in one place.</h2>
+                    <p>Manage your family records and keep every generation connected.</p>
+                    <a class="welcome-button" href="#members" data-section="members">
+                        <span>♙</span> Manage Family Members
+                    </a>
+                </div>
+                <div class="welcome-art" aria-hidden="true">
+                    <div class="art-circle circle-one"></div>
+                    <div class="art-circle circle-two"></div>
+                    <div class="art-tree">♧</div>
+                    <div class="art-label">OUR FAMILY<br><b>OUR HERITAGE</b></div>
+                </div>
+            </div>
+
+            <div class="section-title-row">
+                <div>
+                    <h2>Overview</h2>
+                    <p>Key information about your family.</p>
+                </div>
+                <span class="updated-label"><span class="status-dot"></span> Live data</span>
+            </div>
+
+            <div class="stats">
+                <article class="stat-card">
+                    <div class="stat-card-top">
+                        <div class="stat-icon icon-blue">♙</div>
+                        <span class="stat-period">ALL TIME</span>
+                    </div>
+                    <div class="stat-value" id="totalMembers">0</div>
+                    <div class="stat-label">Total Members</div>
+                    <div class="stat-footer">Registered family profiles</div>
+                </article>
+
+                <article class="stat-card">
+                    <div class="stat-card-top">
+                        <div class="stat-icon icon-purple">♧</div>
+                        <span class="stat-period">FAMILY TREE</span>
+                    </div>
+                    <div class="stat-value" id="totalGenerations">0</div>
+                    <div class="stat-label">Generations</div>
+                    <div class="stat-footer">Generations recorded</div>
+                </article>
+
+                <article class="stat-card">
+                    <div class="stat-card-top">
+                        <div class="stat-icon icon-green">♥</div>
+                        <span class="stat-period">CURRENT</span>
+                    </div>
+                    <div class="stat-value" id="livingMembers">0</div>
+                    <div class="stat-label">Living Members</div>
+                    <div class="stat-footer">Active family records</div>
+                </article>
+            </div>
+
+            <div class="dashboard-grid">
+                <section class="panel recent-panel">
+                    <div class="panel-header">
+                        <div>
+                            <h2>Family Overview</h2>
+                            <p>A quick look at your family generations.</p>
+                        </div>
+                        <a href="#tree" class="panel-link">View Family Tree <span>→</span></a>
+                    </div>
+                    <div id="dashboardTree" class="dashboard-tree">
+                        <div class="empty-message">Your family tree will appear here after adding members.</div>
+                    </div>
+                </section>
+
+                <section class="panel actions-panel">
+                    <div class="panel-header">
+                        <div>
+                            <h2>Quick Actions</h2>
+                            <p>Common management tasks.</p>
+                        </div>
+                    </div>
+
+                    <a href="#members" data-section="members" class="quick-action">
+                        <span class="quick-action-icon blue-bg">♙</span>
+                        <span class="quick-action-text">
+                            <strong>Manage Family Members</strong>
+                            <small>Open the member directory</small>
+                        </span>
+                        <span class="quick-arrow">→</span>
+                    </a>
+
+                    <a href="#tree" class="quick-action">
+                        <span class="quick-action-icon purple-bg">♧</span>
+                        <span class="quick-action-text">
+                            <strong>Explore Family Tree</strong>
+                            <small>View family generations</small>
+                        </span>
+                        <span class="quick-arrow">→</span>
+                    </a>
+
+                    <a href="#members" class="quick-action">
+                        <span class="quick-action-icon green-bg">♙</span>
+                        <span class="quick-action-text">
+                            <strong>Member Directory</strong>
+                            <small>Browse all profiles</small>
+                        </span>
+                        <span class="quick-arrow">→</span>
+                    </a>
+                </section>
+            </div>
+
+        </section>
+
+        <!-- FAMILY TREE -->
+        <section id="tree" class="page-section hidden">
+            <div class="page-toolbar">
+                <div>
+                    <h2>Family Tree</h2>
+                    <p>Explore your family history across generations.</p>
+                </div>
+            </div>
+
+            <div class="panel tree-panel" id="treePanel">
+                <div class="tree-view-tools">
+                    <div class="tree-motto">Uống nước nhớ nguồn</div>
+                    <div class="tree-zoom-controls" aria-label="Điều khiển sơ đồ gia phả">
+                        <button type="button" id="treeZoomOut" aria-label="Thu nhỏ">−</button>
+                        <span id="treeZoomLabel">100%</span>
+                        <button type="button" id="treeZoomIn" aria-label="Phóng to">+</button>
+                        <button type="button" id="treeFullscreen" aria-label="Toàn màn hình">⛶</button>
+                    </div>
+                </div>
+                <div id="familyTree" class="tree-container">
+                    <div class="empty-message">No family members yet. Add your first member to begin.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- MEMBERS -->
+        <section id="members" class="page-section hidden">
+            <div class="page-toolbar">
+                <div>
+                    <h2>Family Members</h2>
+                    <p>View, search and manage your family profiles.</p>
+                </div>
+                <button class="primary-button" id="addMemberButton">＋ Add Member</button>
+            </div>
+
+            <div class="panel">
+                <div class="member-toolbar">
+                    <div class="member-toolbar-title">
+                        <strong>Member Directory</strong>
+                        <span>All registered family members</span>
+                    </div>
+                    <div class="member-toolbar-search">
+                        <span>⌕</span>
+                        <input type="search" id="searchMember" placeholder="Search name, nickname or hometown...">
+                    </div>
+                </div>
+                <div id="memberList" class="member-list">
+                    <div class="empty-message">No members found.</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- MEMBER FORM -->
+        <section id="memberFormSection" class="page-section hidden">
+            <div class="page-toolbar">
+                <div>
+                    <h2 id="formTitle">Add Family Member</h2>
+                    <p>Create or update a family member's personal record.</p>
+                </div>
+                <button id="closeFormButton" class="secondary-button">← Back to Members</button>
+            </div>
+
+            <div class="panel form-panel">
+                <form id="memberForm">
+                    <input type="hidden" id="memberId">
+
+                    <div class="form-section-heading">
+                        <span class="form-section-number">01</span>
+                        <div>
+                            <h3>Personal Information</h3>
+                            <p>Basic details about this family member.</p>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="fullName">Full Name <b>*</b></label>
+                            <input type="text" id="fullName" placeholder="Enter full name" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="nickname">Nickname</label>
+                            <input type="text" id="nickname" placeholder="Enter nickname">
+                        </div>
+                        <div class="form-group">
+                            <label for="gender">Gender <b>*</b></label>
+                            <select id="gender" required>
+                                <option value="">Select gender</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                                <option value="Other">Other</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="hometown">Hometown</label>
+                            <input type="text" id="hometown" placeholder="Enter hometown">
+                        </div>
+                        <div class="form-group">
+                            <label for="dateOfBirth">Date of Birth</label>
+                            <input type="date" id="dateOfBirth" autocomplete="bday">
+                            <small>Choose the exact day, month and year, or leave blank if unknown.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="birthPeriod">Approximate Birth Period</label>
+                            <select id="birthPeriod">
+                                <option value="">Select birth period</option>
+                                <option value="before-1800">Before 1800</option>
+                                <option value="1800-1809">1800–1809</option>
+                                <option value="1810-1819">1810–1819</option>
+                                <option value="1820-1829">1820–1829</option>
+                                <option value="1830-1839">1830–1839</option>
+                                <option value="1840-1849">1840–1849</option>
+                                <option value="1850-1859">1850–1859</option>
+                                <option value="1860-1869">1860–1869</option>
+                                <option value="1870-1879">1870–1879</option>
+                                <option value="1880-1889">1880–1889</option>
+                                <option value="1890-1899">1890–1899</option>
+                                <option value="1900-1909">1900–1909</option>
+                                <option value="1910-1919">1910–1919</option>
+                                <option value="1920-1929">1920–1929</option>
+                                <option value="1930-1939">1930–1939</option>
+                                <option value="1940-1949">1940–1949</option>
+                                <option value="1950-1959">1950–1959</option>
+                                <option value="1960-1969">1960–1969</option>
+                                <option value="1970-1979">1970–1979</option>
+                                <option value="1980-1989">1980–1989</option>
+                                <option value="1990-1999">1990–1999</option>
+                                <option value="2000-2009">2000–2009</option>
+                                <option value="2010-2019">2010–2019</option>
+                                <option value="2020-2029">2020–2029</option>
+                            </select>
+                            <small>Use this only when the exact date of birth is unknown.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="dateOfDeath">Date of Death</label>
+                            <input type="date" id="dateOfDeath" autocomplete="off">
+                        </div>
+                        <div class="form-group full-width">
+                            <label for="photo">Profile Photo</label>
+                            <input type="file" id="photo" accept="image/*">
+                            <img id="photoPreview" class="photo-preview hidden" alt="Profile photo preview">
+                            <small>Image file, maximum 2 MB.</small>
+                        </div>
+                    </div>
+
+                    <div class="form-divider"></div>
+
+                    <div class="form-section-heading">
+                        <span class="form-section-number">02</span>
+                        <div>
+                            <h3>Family Relationships</h3>
+                            <p>Connect this member to other family members.</p>
+                        </div>
+                    </div>
+
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="fatherId">Father</label>
+                            <select id="fatherId">
+                                <option value="">Select father</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="motherId">Mother</label>
+                            <select id="motherId">
+                                <option value="">Select mother</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="spouseId">Spouse</label>
+                            <select id="spouseId">
+                                <option value="">Select spouse</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-divider"></div>
+
+                    <div class="form-section-heading">
+                        <span class="form-section-number">03</span>
+                        <div>
+                            <h3>Biography</h3>
+                            <p>Record important stories and memories.</p>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="biography">Personal Story</label>
+                        <textarea id="biography" rows="5" placeholder="Write this family member's story..."></textarea>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" class="primary-button">Save Member</button>
+                        <button type="button" id="cancelButton" class="secondary-button">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
+        <!-- FAMILY MEMORIES: PHOTOS + EVENTS -->
+        <section id="memories" class="page-section hidden">
+            <div class="page-toolbar">
+                <div>
+                    <h2>Family Memories</h2>
+                    <p>Preserve family photos, events and meaningful moments.</p>
+                </div>
+            </div>
+            <div class="panel memories-panel">
+                <form id="memoryForm" class="memory-form">
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label for="memoryType">Content type</label>
+                            <select id="memoryType">
+                                <option value="photo">Family photo</option>
+                                <option value="event">Family event</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="memoryTitle">Title</label>
+                            <input id="memoryTitle" type="text" placeholder="For example: Family reunion" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="memoryDate">Date</label>
+                            <input id="memoryDate" type="date">
+                        </div>
+                        <div class="form-group" id="memoryPhotoGroup">
+                            <label for="memoryPhoto">Photo (maximum 2 MB)</label>
+                            <input id="memoryPhoto" type="file" accept="image/*">
+                        </div>
+                        <div class="form-group form-group-full">
+                            <label for="memoryDescription">Description</label>
+                            <textarea id="memoryDescription" rows="3" placeholder="Write a story or memory..."></textarea>
+                        </div>
+                    </div>
+                    <div class="memory-form-actions">
+                        <span id="memoryPermissionHint" class="muted-note"></span>
+                        <button type="submit" class="primary-button" id="saveMemoryButton">Save memory</button>
+                    </div>
+                </form>
+            </div>
+            <div class="memory-grid" id="memoryList">
+                <div class="empty-state"><div class="empty-icon">📷</div><h3>No memories yet</h3><p>Add your first family photo or event.</p></div>
+            </div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section id="settings" class="page-section hidden">
+            <div class="page-toolbar">
+                <div>
+                    <h2>Settings</h2>
+                    <p>Application information and preferences.</p>
+                </div>
+            </div>
+            <div class="panel settings-panel">
+                <div class="settings-item">
+                    <div><strong>Application Name</strong><span>Kenny Family Tree</span></div>
+                    <span class="settings-value">Family Management</span>
+                </div>
+                <div class="settings-item">
+                    <div><strong>Data Storage</strong><span>Family records saved in this browser</span></div>
+                    <span class="settings-value">Local Storage</span>
+                </div>
+                <div class="settings-item">
+                    <div><strong>Application Version</strong><span>Current release</span></div>
+                    <span class="settings-value">1.0</span>
+                </div>
+            </div>
+            <div class="panel permission-panel" id="permissionPanel">
+                <div class="permission-heading">
+                    <div>
+                        <h3>Member permissions</h3>
+                        <p>Only administrators can change roles and photo-upload permissions.</p>
+                    </div>
+                    <span class="admin-only-tag">ADMIN</span>
+                </div>
+                <div id="permissionManager"></div>
+                <p class="permission-footnote">Quyền được lưu trên trình duyệt hiện tại. Để bảo mật thật sự giữa nhiều tài khoản/thiết bị, cần kết nối hệ thống đăng nhập và cơ sở dữ liệu phía máy chủ.</p>
+            </div>
+        </section>
+
+        <!-- OTHER FAMILY TREES: ADMIN ONLY -->
+        <section id="other" class="page-section hidden">
+            <div class="page-toolbar">
+                <div>
+                    <h2>Khác</h2>
+                    <p>Quản lý các gia phả khác và quyền truy cập của thành viên.</p>
+                </div>
+                <span class="admin-only-tag">ADMIN</span>
+            </div>
+            <div class="panel permission-panel">
+                <div class="permission-heading">
+                    <div>
+                        <h3>Thêm gia phả khác</h3>
+                        <p>Chỉ quản trị viên được xem, tạo và phân quyền cho các gia phả trong mục này.</p>
+                    </div>
+                </div>
+                <form id="otherTreeForm" class="other-tree-form">
+                    <div class="form-group">
+                        <label for="otherTreeName">Tên gia phả</label>
+                        <input id="otherTreeName" type="text" maxlength="100" placeholder="Ví dụ: Gia phả bên ngoại" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="otherTreeDescription">Mô tả (không bắt buộc)</label>
+                        <input id="otherTreeDescription" type="text" maxlength="250" placeholder="Thông tin giới thiệu về gia phả">
+                    </div>
+                    <button type="submit" class="primary-button">+ Thêm gia phả</button>
+                </form>
+                <div id="otherTreeList" class="other-tree-list">
+                    <div class="empty-state"><div class="empty-icon">♧</div><h3>Chưa có gia phả khác</h3><p>Thêm gia phả đầu tiên để quản lý tại đây.</p></div>
+                </div>
+                <p class="permission-footnote">Phân quyền trong phiên bản này được lưu trong bộ nhớ trình duyệt hiện tại. Muốn áp dụng an toàn cho nhiều tài khoản và thiết bị, cần đồng bộ quyền qua máy chủ/cơ sở dữ liệu.</p>
+            </div>
+        </section>
+
+        <footer class="main-footer">
+            <span>© 2026 Kenny Family Tree</span>
+            <span>Preserving our family heritage</span>
+        </footer>
+
+    </main>
+</div>
+
+<script src="js/family.js"></script>
+<script src="js/language.js"></script>
+</body>
+</html>

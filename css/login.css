@@ -1,0 +1,586 @@
+
+/* =========================================
+   KENNY FAMILY TREE - LOGIN PAGE
+   Complete CSS
+   ========================================= */
+
+/* 1. RESET */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --navy: #172f55;
+    --blue: #315b91;
+    --light-blue: #edf3fa;
+    --text: #26364a;
+    --muted: #8492a6;
+    --border: #dce4ee;
+    --white: #ffffff;
+}
+
+/* 2. GENERAL */
+html,
+body {
+    width: 100%;
+    min-height: 100%;
+}
+
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background: #f2f5fa;
+    color: var(--text);
+}
+
+/* 3. MAIN LOGIN LAYOUT */
+.login-page {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    width: 100%;
+    min-height: 100vh;
+    overflow: hidden;
+    background: var(--white);
+}
+
+/* =========================================
+   LEFT SIDE - FAMILY IMAGE
+   ========================================= */
+
+.family-side {
+    position: relative;
+    min-height: 100vh;
+    overflow: hidden;
+    background:
+        linear-gradient(
+            135deg,
+            rgba(23, 47, 85, 0.15),
+            rgba(23, 47, 85, 0.45)
+        ),
+        url("../images/family-illustration.png");
+
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.family-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    background-image: url("../images/family-illustration.png");
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.family-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        180deg,
+        rgba(15, 35, 65, 0.05) 0%,
+        rgba(15, 35, 65, 0.15) 45%,
+        rgba(15, 35, 65, 0.75) 100%
+    );
+}
+
+/* Decorative family text */
+.family-brand,
+.family-caption,
+.family-copyright {
+    position: absolute;
+    z-index: 2;
+    color: white;
+}
+
+.family-brand {
+    top: 45px;
+    left: 50px;
+}
+
+.family-caption {
+    left: 50px;
+    right: 50px;
+    bottom: 75px;
+}
+
+.family-copyright {
+    left: 50px;
+    bottom: 25px;
+}
+
+/* =========================================
+   RIGHT SIDE - LOGIN
+   ========================================= */
+
+.login-side {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 45px;
+    background: #ffffff;
+}
+
+.login-card {
+    width: 100%;
+    max-width: 410px;
+    margin: auto;
+}
+
+.login-heading {
+    margin-bottom: 35px;
+}
+
+.login-heading h1 {
+    color: var(--navy);
+    font-size: 32px;
+    font-weight: 700;
+    line-height: 1.3;
+    margin-bottom: 10px;
+}
+
+.login-heading p {
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.6;
+}
+
+/* =========================================
+   SVG ICON CONTROL
+   IMPORTANT: PREVENT OVERSIZED SVG ICONS
+   ========================================= */
+
+/* All icons inside login page */
+.login-page svg {
+    display: block !important;
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    max-width: 18px !important;
+    max-height: 18px !important;
+    flex: 0 0 18px !important;
+    overflow: hidden;
+}
+
+/* Hide decorative tree icons */
+.login-page .brand-icon,
+.login-page .login-icon {
+    display: none !important;
+}
+
+/* =========================================
+   FORM
+   ========================================= */
+
+.login-form {
+    width: 100%;
+}
+
+.form-group {
+    width: 100%;
+    margin-bottom: 22px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 9px;
+    color: #34445a;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+/* Input wrapper */
+.input-wrapper {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 54px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: #ffffff;
+    transition: all 0.2s ease;
+}
+
+/* Focus effect */
+.input-wrapper:focus-within {
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(49, 91, 145, 0.10);
+}
+
+/* Icon container */
+.input-icon {
+    position: absolute;
+    left: 17px;
+    top: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+/* Lock and user icons */
+.input-icon svg {
+    display: block !important;
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+    max-width: 18px !important;
+    max-height: 18px !important;
+    flex: none !important;
+}
+
+/* Input fields */
+.input-wrapper input {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0 16px 0 49px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+}
+
+.input-wrapper input::placeholder {
+    color: #a7b1bf;
+}
+
+/* =========================================
+   OPTIONS
+   ========================================= */
+
+.form-options {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 5px 0 25px;
+    font-size: 13px;
+}
+
+.form-options label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #68788e;
+    cursor: pointer;
+}
+
+.form-options input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--blue);
+}
+
+.form-options a {
+    color: var(--blue);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+/* =========================================
+   LOGIN BUTTON
+   ========================================= */
+
+.login-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    height: 54px;
+    border: none;
+    border-radius: 10px;
+    background: var(--navy);
+    color: white;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.login-button:hover {
+    background: #244775;
+    transform: translateY(-1px);
+}
+
+.login-button svg {
+    width: 18px !important;
+    height: 18px !important;
+    min-width: 18px !important;
+    min-height: 18px !important;
+}
+
+/* =========================================
+   MESSAGE
+   ========================================= */
+
+.login-message {
+    margin-top: 15px;
+    font-size: 13px;
+    text-align: center;
+}
+
+/* =========================================
+   RESPONSIVE - TABLET
+   ========================================= */
+
+@media (max-width: 900px) {
+    .login-page {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .login-side {
+        padding: 30px;
+    }
+
+    .login-heading h1 {
+        font-size: 28px;
+    }
+}
+
+/* =========================================
+   RESPONSIVE - MOBILE
+   ========================================= */
+
+@media (max-width: 650px) {
+    .login-page {
+        display: flex;
+        flex-direction: column;
+        min-height: 100vh;
+    }
+
+    .family-side {
+        min-height: 230px;
+        height: 230px;
+    }
+
+    .login-side {
+        min-height: auto;
+        flex: 1;
+        padding: 35px 24px;
+    }
+
+    .login-card {
+        max-width: 420px;
+    }
+
+    .login-heading {
+        margin-bottom: 25px;
+    }
+
+    .login-heading h1 {
+        font-size: 27px;
+    }
+}
+
+/* =========================================
+   KENNY LOGIN - RESPONSIVE SCALING FIX
+   ========================================= */
+
+/* Giữ bố cục toàn trang */
+.login-page {
+    width: 100%;
+    min-height: 100vh;
+    min-height: 100svh;
+    display: grid;
+    grid-template-columns: 1.08fr 0.92fr;
+    overflow: hidden;
+}
+
+/* Hình gia đình tự điều chỉnh theo khung */
+.family-side {
+    min-width: 0;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding:
+        clamp(24px, 3.5vw, 60px)
+        clamp(24px, 4vw, 65px);
+}
+
+.family-image {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center center;
+    background-repeat: no-repeat;
+}
+
+/* Khu vực đăng nhập */
+.login-side {
+    min-width: 0;
+    min-height: 100vh;
+    min-height: 100svh;
+    padding: clamp(24px, 4vw, 60px);
+}
+
+/* Khung đăng nhập co giãn */
+.login-card {
+    width: 100%;
+    max-width: clamp(340px, 34vw, 520px);
+}
+
+/* Tiêu đề */
+.login-heading h2 {
+    font-size: clamp(27px, 2.3vw, 38px);
+    line-height: 1.25;
+}
+
+.login-heading p {
+    font-size: clamp(14px, 1.15vw, 18px);
+    line-height: 1.6;
+}
+
+/* Biểu tượng đăng nhập */
+.login-icon {
+    width: clamp(58px, 5.5vw, 82px);
+    height: clamp(58px, 5.5vw, 82px);
+    border-radius: clamp(16px, 1.8vw, 24px);
+}
+
+.login-icon svg {
+    width: 65%;
+    height: 65%;
+}
+
+/* Nhãn và ô nhập */
+.form-group label {
+    font-size: clamp(14px, 1.05vw, 17px);
+}
+
+.input-wrapper {
+    height: clamp(50px, 4.5vw, 62px);
+    padding: 0 clamp(12px, 1.4vw, 18px);
+}
+
+.input-wrapper input {
+    font-size: clamp(14px, 1.05vw, 17px);
+}
+
+/* Biểu tượng trong ô nhập */
+.input-icon {
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+}
+
+.input-icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+/* Nút đăng nhập */
+.login-button {
+    height: clamp(50px, 4.5vw, 64px);
+    font-size: clamp(15px, 1.15vw, 18px);
+}
+
+/* Thông báo và nội dung phụ */
+.login-message {
+    min-height: clamp(65px, 6vw, 85px);
+    padding: clamp(12px, 1.5vw, 20px);
+}
+
+.login-message p {
+    font-size: clamp(12px, 0.95vw, 15px);
+}
+
+.login-footer p {
+    font-size: clamp(10px, 0.8vw, 13px);
+}
+
+/* Hình và chữ bên trái */
+.family-brand h1 {
+    font-size: clamp(22px, 2vw, 32px);
+}
+
+.family-brand p {
+    font-size: clamp(13px, 1.1vw, 17px);
+}
+
+.family-caption h2 {
+    font-size: clamp(25px, 2.5vw, 38px);
+}
+
+.family-caption p {
+    font-size: clamp(14px, 1.1vw, 17px);
+}
+
+/* =========================================
+   TABLET
+   ========================================= */
+@media (max-width: 800px) {
+
+    .login-page {
+        grid-template-columns: 1fr;
+        overflow: visible;
+    }
+
+    .family-side {
+        min-height: 340px;
+        padding: 28px;
+    }
+
+    .login-side {
+        min-height: auto;
+        padding: 45px 24px;
+    }
+
+    .login-card {
+        width: 100%;
+        max-width: 460px;
+    }
+
+    .login-heading h2 {
+        font-size: clamp(26px, 4vw, 32px);
+    }
+
+    .login-heading p {
+        font-size: 15px;
+    }
+}
+
+/* =========================================
+   MOBILE
+   ========================================= */
+@media (max-width: 480px) {
+
+    .family-side {
+        min-height: 280px;
+        padding: 22px;
+    }
+
+    .login-side {
+        padding: 35px 20px;
+    }
+
+    .login-card {
+        max-width: 100%;
+    }
+
+    .login-heading h2 {
+        font-size: 26px;
+    }
+
+    .input-wrapper {
+        height: 52px;
+    }
+
+    .login-button {
+        height: 52px;
+        font-size: 16px;
+    }
+}
