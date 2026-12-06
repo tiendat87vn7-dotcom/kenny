@@ -1,10 +1,13 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 
 import {
     getAuth,
     signInWithEmailAndPassword,
     signOut,
-    onAuthStateChanged
+    onAuthStateChanged,
+    setPersistence,
+    browserLocalPersistence
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
 import {
@@ -36,6 +39,8 @@ export {
     signInWithEmailAndPassword,
     signOut,
     onAuthStateChanged,
+    setPersistence,
+    browserLocalPersistence,
     doc,
     getDoc,
     collection,

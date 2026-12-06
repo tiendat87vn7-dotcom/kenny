@@ -14,12 +14,6 @@
 </head>
 <body>
 
-<script>
-    if (sessionStorage.getItem("kennyLoggedIn") !== "true") {
-        window.location.href = "index.html";
-    }
-</script>
-
 <div class="app">
 
     <aside class="sidebar">
@@ -501,6 +495,29 @@
                     <span class="settings-value">1.0</span>
                 </div>
             </div>
+            
+            <div class="panel settings-panel" id="backupImportPanel" hidden>
+                <div class="permission-heading">
+                    <div>
+                        <h3>Khôi phục dữ liệu gia đình</h3>
+                        <p>Nhập dữ liệu từ tệp sao lưu JSON lên cơ sở dữ liệu.</p>
+                    </div>
+                    <span class="admin-only-tag">ADMIN</span>
+                </div>
+
+                <div class="form-group">
+                    <label for="backupFile">Chọn tệp sao lưu JSON</label>
+                    <input type="file" id="backupFile" accept=".json,application/json">
+                </div>
+
+                <button type="button" class="primary-button" id="previewBackupButton">
+                    Kiểm tra bản sao lưu
+                </button>
+
+                <div id="backupPreview" aria-live="polite"></div>
+                <div id="backupImportStatus" aria-live="polite"></div>
+            </div>
+
             <div class="panel permission-panel" id="permissionPanel">
                 <div class="permission-heading">
                     <div>
@@ -556,7 +573,7 @@
     </main>
 </div>
 
-<script src="js/family.js"></script>
+<script type="module" src="js/family.js"></script>
 <script src="js/language.js"></script>
 </body>
 </html>

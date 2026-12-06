@@ -1,41 +1,70 @@
 
 /* =====================================================
    KENNY FAMILY TREE
-   Main JavaScript
+   FILE: js/family.js
+   Phiên bản đồng bộ Firebase Firestore
    ===================================================== */
 
 
 /* =====================================================
-   1. GENERAL SETTINGS
+   1. FIREBASE IMPORTS
+   ===================================================== */
+
+import {
+    auth,
+    db,
+    onAuthStateChanged,
+    doc,
+    getDoc,
+    collection,
+    getDocs,
+    setDoc,
+    deleteDoc,
+    signOut
+} from "./firebase.js";
+
+
+/* =====================================================
+   2. GENERAL SETTINGS
    ===================================================== */
 
 const STORAGE_KEY = "kennyFamilyMembers";
+const ROLE_STORAGE_KEY = "kennyMemberPermissions";
+const MEMORY_STORAGE_KEY = "kennyFamilyMemories";
+const OTHER_TREES_STORAGE_KEY = "kennyOtherFamilyTrees";
 
-const $ = (id) => document.getElementById(id);
+const $ = id => document.getElementById(id);
 
 let members = [];
+let memories = [];
+let otherTrees = [];
+
 let currentPhoto = "";
+let firebaseInitialized = false;
+let currentUser = null;
+
+let backupData = null;
 
 const pageTitles = {
     overview: {
-        title: "Dashboard",
-        subtitle: "Overview of your family"
+        title: "Tổng quan",
+        subtitle: "Tổng quan về gia đình"
     },
     tree: {
-        title: "Family Tree",
-        subtitle: "Explore your family generations"
+        title: "Sơ đồ gia phả",
+        subtitle: "Khám phá các thế hệ trong gia đình"
     },
     members: {
-        title: "Family Members",
-        subtitle: "Manage your family members"
+        title: "Thành viên",
+        subtitle: "Quản lý các thành viên trong gia đình"
     },
     memories: {
-        title: "Family Memories",
-        subtitle: "Photos, events and family moments"
+        title: "Kỷ niệm gia đình",
+        subtitle: "Hình ảnh, sự kiện và khoảnh khắc gia đình"
     },
     settings: {
-        title: "Settings",
-        subtitle: "Manage your family information"
+        title: "Cài đặt",
+        subtitle: "Quản lý thông tin gia đình"
     },
     other: {
         title: "Khác",
@@ -45,77 +74,66 @@ const pageTitles = {
 
 
 /* =====================================================
-   2. LOAD AND SAVE DATA
-   ===================================================== */
-
-function loadMembers() {
-    try {
-        const savedData = localStorage.getItem(STORAGE_KEY);
-        members = savedData ? JSON.parse(savedData) : [];
-
-        if (!Array.isArray(members)) {
-            members = [];
-        }
-    } catch (error) {
-        console.error("Cannot load family data:", error);
-        members = [];
-    }
-}
-
-
-function saveMembers() {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(members));
-        return true;
-    } catch (error) {
-        alert("Unable to save data. Your browser storage may be full.");
-        console.error("Cannot save family data:", error);
-        return false;
-    }
-}
-
-
-/* =====================================================
-   3. HELPER FUNCTIONS
+   3. GENERAL HELPERS
    ===================================================== */
 
 function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, function (character) {
-        return {
-            "&": "&amp;",
-            "<": "&lt;",
-            ">": "&gt;",
-            '"': "&quot;",
-            "'": "&#39;"
-        }[character];
-    });
+    return String(value ?? "").replace(/[&<>"']/g, character => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[character]);
+}
+
+
+function generateId(prefix = "item") {
+    return `${prefix}_${Date.now()}_${Math.random()
+        .toString(36)
+        .slice(2, 9)}`;
 }
 
 
 function getMember(id) {
-    return members.find(member => String(member.id) === String(id));
+    return members.find(
+        member => String(member.id) === String(id)
+    );
 }
 
 
 function getMemberName(id) {
-    const member = getMember(id);
-    return member ? member.fullName : "Not specified";
+    return getMember(id)?.fullName || "Chưa xác định";
 }
 
 
 function birthPeriodFromDate(date) {
-    if (!date) return '';
+    if (!date) return "";
+
     const year = Number(String(date).slice(0, 4));
-    if (!Number.isFinite(year) || year < 1000) return '';
+
+    if (!Number.isFinite(year) || year < 1000) {
+        return "";
+    }
+
     const start = Math.floor(year / 10) * 10;
+
     return `${start}-${start + 9}`;
 }
 
+
 function getBirthDisplay(member) {
-    if (member.dateOfBirth) return formatDate(member.dateOfBirth);
-    if (member.birthPeriod === 'before-1800') return 'Before 1800';
-    return member.birthPeriod || '—';
+    if (member.dateOfBirth) {
+        return formatDate(member.dateOfBirth);
+    }
+
+    if (member.birthPeriod === "before-1800") {
+        return "Trước năm 1800";
+    }
+
+    return member.birthPeriod || "—";
 }
+
 
 function formatDate(date) {
     if (!date) return "—";
@@ -126,7 +144,7 @@ function formatDate(date) {
         return "—";
     }
 
-    return parsedDate.toLocaleDateString("en-GB");
+    return parsedDate.toLocaleDateString("vi-VN");
 }
 
 
@@ -143,13 +161,15 @@ function getInitials(name) {
 
 
 function createAvatar(member, size = "") {
-    const className = size ? `avatar ${size}` : "avatar";
+    const className = size
+        ? `avatar ${size}`
+        : "avatar";
 
     if (member.photo) {
         return `
             <img
                 class="${className}"
-                src="${member.photo}"
+                src="${escapeHTML(member.photo)}"
                 alt="${escapeHTML(member.fullName)}"
             >
         `;
@@ -164,7 +184,173 @@ function createAvatar(member, size = "") {
 
 
 /* =====================================================
-   4. GENERATION CALCULATION
+   4. FIRESTORE DATA
+   ===================================================== */
+
+async function loadCollection(collectionName) {
+    const snapshot = await getDocs(
+        collection(db, collectionName)
+    );
+
+    return snapshot.docs.map(document => ({
+        ...document.data(),
+        id: document.id
+    }));
+}
+
+
+async function loadFirestoreData() {
+    const [
+        remoteMembers,
+        remoteMemories,
+        remoteTrees
+    ] = await Promise.all([
+        loadCollection("members"),
+        loadCollection("memories"),
+        loadCollection("otherTrees")
+    ]);
+
+    // Bỏ qua tài liệu thử nghiệm cũ nếu không có trường fullName.
+    // Không xóa tài liệu này khỏi Firestore.
+    const validMembers = remoteMembers.filter(
+        member => member.fullName
+    );
+
+    // Nếu Firestore chưa có dữ liệu thật, giữ khả năng đọc dữ liệu
+    // cũ trong localStorage. Không tự động ghi đè Firestore.
+    if (validMembers.length > 0) {
+        members = validMembers;
+    } else {
+        members = readLocalArray(STORAGE_KEY);
+    }
+
+    memories = remoteMemories.length > 0
+        ? remoteMemories
+        : readLocalArray(MEMORY_STORAGE_KEY);
+
+    otherTrees = remoteTrees.length > 0
+        ? remoteTrees
+        : readLocalArray(OTHER_TREES_STORAGE_KEY);
+}
+
+
+function readLocalArray(key) {
+    try {
+        const value = JSON.parse(
+            localStorage.getItem(key) || "[]"
+        );
+
+        return Array.isArray(value) ? value : [];
+
+    } catch (error) {
+        console.error("Không thể đọc dữ liệu cũ:", error);
+        return [];
+    }
+}
+
+
+async function saveDocument(collectionName, item) {
+    if (!isAdmin()) {
+        throw new Error("Chỉ quản trị viên mới được lưu dữ liệu.");
+    }
+
+    if (!item || !item.id) {
+        throw new Error("Dữ liệu không có mã định danh.");
+    }
+
+    const id = String(item.id);
+
+    if (id.includes("/")) {
+        throw new Error("Mã dữ liệu không hợp lệ.");
+    }
+
+    const data = { ...item };
+    delete data.id;
+
+    await setDoc(
+        doc(db, collectionName, id),
+        data
+    );
+}
+
+
+async function deleteDocument(collectionName, id) {
+    if (!isAdmin()) {
+        throw new Error("Chỉ quản trị viên mới được xóa dữ liệu.");
+    }
+
+    await deleteDoc(
+        doc(db, collectionName, String(id))
+    );
+}
+
+
+/* =====================================================
+   5. USER ROLE AND PERMISSIONS
+   ===================================================== */
+
+function currentRole() {
+    return sessionStorage.getItem("kennyUserRole") === "admin"
+        ? "admin"
+        : "member";
+}
+
+
+function currentMemberId() {
+    return sessionStorage.getItem("kennyCurrentMemberId") || "";
+}
+
+
+function isAdmin() {
+    return currentRole() === "admin";
+}
+
+
+function getPermissionMap() {
+    try {
+        const data = JSON.parse(
+            localStorage.getItem(ROLE_STORAGE_KEY) || "{}"
+        );
+
+        return data && typeof data === "object" ? data : {};
+
+    } catch (error) {
+        console.error("Không thể tải dữ liệu phân quyền:", error);
+        return {};
+    }
+}
+
+
+function savePermissionMap(map) {
+    try {
+        localStorage.setItem(
+            ROLE_STORAGE_KEY,
+            JSON.stringify(map)
+        );
+
+        return true;
+
+    } catch (error) {
+        console.error("Không thể lưu phân quyền:", error);
+        alert("Không thể lưu thông tin phân quyền.");
+        return false;
+    }
+}
+
+
+function canUploadPhotos() {
+    if (isAdmin()) return true;
+
+    const id = currentMemberId();
+
+    return Boolean(
+        id && getPermissionMap()[id]?.canUploadPhotos
+    );
+}
+
+
+/* =====================================================
+   6. GENERATION CALCULATION
    ===================================================== */
 
 function calculateGeneration(memberId, visited = new Set()) {
@@ -189,21 +375,26 @@ function calculateGeneration(memberId, visited = new Set()) {
         ? calculateGeneration(mother.id, new Set(visited))
         : 0;
 
-    return Math.max(fatherGeneration, motherGeneration) + 1;
+    return Math.max(
+        fatherGeneration,
+        motherGeneration
+    ) + 1;
 }
 
 
 function getAllGenerations() {
-    if (members.length === 0) return 0;
+    if (!members.length) return 0;
 
     return Math.max(
-        ...members.map(member => calculateGeneration(member.id))
+        ...members.map(member =>
+            calculateGeneration(member.id)
+        )
     );
 }
 
 
 /* =====================================================
-   5. DASHBOARD STATISTICS
+   7. DASHBOARD STATISTICS
    ===================================================== */
 
 function renderStatistics() {
@@ -215,56 +406,56 @@ function renderStatistics() {
         member => !member.dateOfDeath
     ).length;
 
-    if (total) {
-        total.textContent = members.length;
-    }
+    if (total) total.textContent = members.length;
 
     if (generations) {
         generations.textContent = getAllGenerations();
     }
 
-    if (living) {
-        living.textContent = livingCount;
-    }
+    if (living) living.textContent = livingCount;
 }
 
 
 /* =====================================================
-   6. MEMBER RELATIONSHIP OPTIONS
+   8. RELATIONSHIP OPTIONS
    ===================================================== */
 
 function renderRelationshipOptions() {
-    const relationshipFields = [
+    const fields = [
         {
             id: "fatherId",
-            label: "Select Father",
+            label: "Chọn cha",
             gender: "Male"
         },
         {
             id: "motherId",
-            label: "Select Mother",
+            label: "Chọn mẹ",
             gender: "Female"
         },
         {
             id: "spouseId",
-            label: "Select Spouse",
+            label: "Chọn vợ hoặc chồng",
             gender: null
         }
     ];
 
-    relationshipFields.forEach(field => {
+    fields.forEach(field => {
         const select = $(field.id);
 
         if (!select) return;
 
         const currentValue = select.value;
+        const editingId = $("memberId")?.value || "";
 
         const options = members.filter(member => {
-            if (String(member.id) === String($("memberId")?.value)) {
+            if (String(member.id) === String(editingId)) {
                 return false;
             }
 
-            if (field.gender && member.gender !== field.gender) {
+            if (
+                field.gender &&
+                member.gender !== field.gender
+            ) {
                 return false;
             }
 
@@ -273,6 +464,7 @@ function renderRelationshipOptions() {
 
         select.innerHTML = `
             <option value="">${field.label}</option>
+
             ${options.map(member => `
                 <option value="${escapeHTML(member.id)}">
                     ${escapeHTML(member.fullName)}
@@ -280,7 +472,9 @@ function renderRelationshipOptions() {
             `).join("")}
         `;
 
-        if (options.some(member => String(member.id) === currentValue)) {
+        if (options.some(
+            member => String(member.id) === String(currentValue)
+        )) {
             select.value = currentValue;
         }
     });
@@ -288,169 +482,304 @@ function renderRelationshipOptions() {
 
 
 /* =====================================================
-   7. FAMILY TREE
+   9. FAMILY TREE RELATIONSHIPS
    ===================================================== */
 
 function getChildrenOf(memberId) {
     return members.filter(member =>
-        String(member.fatherId || '') === String(memberId) ||
-        String(member.motherId || '') === String(memberId)
+        String(member.fatherId || "") === String(memberId) ||
+        String(member.motherId || "") === String(memberId)
     );
 }
 
+
 function getPartner(member) {
     if (!member) return null;
-    const linkedPartner = member.spouseId ? getMember(member.spouseId) : null;
-    if (linkedPartner && String(linkedPartner.id) !== String(member.id)) return linkedPartner;
 
-    // Also recognize one-sided spouse links.
+    const linkedPartner = member.spouseId
+        ? getMember(member.spouseId)
+        : null;
+
+    if (
+        linkedPartner &&
+        String(linkedPartner.id) !== String(member.id)
+    ) {
+        return linkedPartner;
+    }
+
     const reverseLinked = members.find(candidate =>
         String(candidate.id) !== String(member.id) &&
-        String(candidate.spouseId || '') === String(member.id)
+        String(candidate.spouseId || "") === String(member.id)
     );
+
     if (reverseLinked) return reverseLinked;
 
-    // If spouseId was not filled in, infer the co-parent from shared children.
-    // This keeps siblings under one parent couple instead of duplicating a child
-    // beneath each parent as two unrelated branches.
     return members.find(candidate => {
-        if (String(candidate.id) === String(member.id)) return false;
+        if (String(candidate.id) === String(member.id)) {
+            return false;
+        }
+
         return members.some(child =>
-            String(child.fatherId || '') === String(member.id) && String(child.motherId || '') === String(candidate.id) ||
-            String(child.motherId || '') === String(member.id) && String(child.fatherId || '') === String(candidate.id)
+            (
+                String(child.fatherId || "") === String(member.id) &&
+                String(child.motherId || "") === String(candidate.id)
+            ) ||
+            (
+                String(child.motherId || "") === String(member.id) &&
+                String(child.fatherId || "") === String(candidate.id)
+            )
         );
     }) || null;
 }
 
+
 function getChildrenOfParents(parentA, parentB = null) {
-    const ids = [parentA?.id, parentB?.id].filter(Boolean).map(String);
+    const ids = [
+        parentA?.id,
+        parentB?.id
+    ].filter(Boolean).map(String);
+
     if (!ids.length) return [];
+
     return members.filter(child => {
-        const fatherId = String(child.fatherId || '');
-        const motherId = String(child.motherId || '');
-        // When both parents are known, require the complete parent pair.
-        // Matching either parent alone caused the same child to appear in
-        // multiple branches (for example, once below the father and again
-        // below the mother).
+        const fatherId = String(child.fatherId || "");
+        const motherId = String(child.motherId || "");
+
         if (fatherId && motherId) {
-            return ids.includes(fatherId) && ids.includes(motherId);
+            return ids.includes(fatherId) &&
+                ids.includes(motherId);
         }
+
         const onlyKnownParent = fatherId || motherId;
-        return Boolean(onlyKnownParent && ids.includes(onlyKnownParent));
+
+        return Boolean(
+            onlyKnownParent &&
+            ids.includes(onlyKnownParent)
+        );
     });
 }
 
+
+/* =====================================================
+   10. FAMILY TREE RENDERING
+   ===================================================== */
+
 function createFamilyUnit(member, partner, visited = new Set()) {
-    if (!member || visited.has(String(member.id))) return '';
+    if (!member || visited.has(String(member.id))) {
+        return "";
+    }
 
     const nextVisited = new Set(visited);
-    nextVisited.add(String(member.id));
-    if (partner) nextVisited.add(String(partner.id));
 
-    const generation = calculateGeneration(member.id);
-    const card = (person) => `
-        <div class="family-node-card" title="Generation ${calculateGeneration(person.id)}">
-            ${createAvatar(person, 'tree-avatar')}
+    nextVisited.add(String(member.id));
+
+    if (partner) {
+        nextVisited.add(String(partner.id));
+    }
+
+    const card = person => `
+        <div
+            class="family-node-card"
+            title="Thế hệ ${calculateGeneration(person.id)}"
+        >
+            ${createAvatar(person, "tree-avatar")}
+
             <div class="family-node-details">
                 <strong>${escapeHTML(person.fullName)}</strong>
-                <span>${escapeHTML(person.gender || '—')}</span>
+
+                <span>${escapeHTML(person.gender || "—")}</span>
+
                 <small>${escapeHTML(getBirthDisplay(person))}</small>
             </div>
-            ${isAdmin() ? `<button type="button" class="family-node-edit" data-edit="${escapeHTML(person.id)}" aria-label="Edit ${escapeHTML(person.fullName)}">✎</button>` : ''}
-        </div>`;
 
-    const parentIds = [member.id, partner?.id].filter(Boolean).map(String);
-    const children = getChildrenOfParents(member, partner).filter(child =>
+            ${
+                isAdmin()
+                    ? `
+                        <button
+                            type="button"
+                            class="family-node-edit"
+                            data-edit="${escapeHTML(person.id)}"
+                            aria-label="Chỉnh sửa ${escapeHTML(person.fullName)}"
+                        >✎</button>
+                    `
+                    : ""
+            }
+        </div>
+    `;
+
+    const children = getChildrenOfParents(
+        member,
+        partner
+    ).filter(child =>
         !nextVisited.has(String(child.id))
     );
 
-    // A couple is represented as one family unit: parents sit side by side,
-    // and the children branch downward from the couple rather than from one parent.
-    const childMarkup = children.length ? `
-        <ul class="family-children">
-            ${children.map(child => {
-                const childPartner = getPartner(child);
-                const safePartner = childPartner && !nextVisited.has(String(childPartner.id))
-                    ? childPartner : null;
-                return `<li>${createFamilyUnit(child, safePartner, nextVisited)}</li>`;
-            }).join('')}
-        </ul>` : '';
+    const childMarkup = children.length
+        ? `
+            <ul class="family-children">
+                ${children.map(child => {
+                    const childPartner = getPartner(child);
+
+                    const safePartner =
+                        childPartner &&
+                        !nextVisited.has(String(childPartner.id))
+                            ? childPartner
+                            : null;
+
+                    return `
+                        <li>
+                            ${createFamilyUnit(
+                                child,
+                                safePartner,
+                                nextVisited
+                            )}
+                        </li>
+                    `;
+                }).join("")}
+            </ul>
+        `
+        : "";
 
     return `
         <div class="family-unit">
+
             <div class="family-couple">
                 ${card(member)}
-                ${partner ? `<div class="family-couple-connector"><span>♥</span></div>${card(partner)}` : ''}
+
+                ${
+                    partner
+                        ? `
+                            <div class="family-couple-connector">
+                                <span>♥</span>
+                            </div>
+                            ${card(partner)}
+                        `
+                        : ""
+                }
             </div>
-            ${children.length ? '<div class="family-down-connector"></div>' : ''}
+
+            ${
+                children.length
+                    ? '<div class="family-down-connector"></div>'
+                    : ""
+            }
+
             ${childMarkup}
-        </div>`;
+
+        </div>
+    `;
 }
+
 
 function renderTreeInto(container) {
     if (!container) return;
 
-    if (members.length === 0) {
+    if (!members.length) {
         container.innerHTML = `
             <div class="empty-state">
                 <div class="empty-icon">🌳</div>
-                <h3>Your family tree is empty</h3>
-                <p>Add your first family member and connect their parents to build the tree.</p>
-            </div>`;
+                <h3>Gia phả chưa có thành viên</h3>
+                <p>
+                    Hãy thêm thành viên đầu tiên và kết nối quan hệ
+                    cha mẹ để xây dựng gia phả.
+                </p>
+            </div>
+        `;
+
         return;
     }
 
     const roots = [];
     const usedAsRoot = new Set();
-    members.filter(member => !member.fatherId && !member.motherId).forEach(member => {
-        if (usedAsRoot.has(String(member.id))) return;
-        const partner = getPartner(member);
-        // If this person's spouse already belongs beneath recorded parents,
-        // let that parental branch render the couple together there.
-        if (partner && (partner.fatherId || partner.motherId)) return;
-        roots.push({ member, partner });
-        usedAsRoot.add(String(member.id));
-        if (partner) usedAsRoot.add(String(partner.id));
-    });
 
-    // Include disconnected records so no saved family member disappears.
+    members
+        .filter(member =>
+            !member.fatherId && !member.motherId
+        )
+        .forEach(member => {
+            if (usedAsRoot.has(String(member.id))) return;
+
+            const partner = getPartner(member);
+
+            if (partner && (partner.fatherId || partner.motherId)) {
+                return;
+            }
+
+            roots.push({ member, partner });
+
+            usedAsRoot.add(String(member.id));
+
+            if (partner) {
+                usedAsRoot.add(String(partner.id));
+            }
+        });
+
     const reachable = new Set();
+
     function markReachable(person) {
         if (!person || reachable.has(String(person.id))) return;
+
         reachable.add(String(person.id));
+
         const partner = getPartner(person);
-        if (partner) reachable.add(String(partner.id));
-        getChildrenOfParents(person, partner).forEach(markReachable);
+
+        if (partner) {
+            reachable.add(String(partner.id));
+        }
+
+        getChildrenOfParents(person, partner).forEach(
+            markReachable
+        );
     }
+
     roots.forEach(root => {
         markReachable(root.member);
-        if (root.partner) markReachable(root.partner);
+
+        if (root.partner) {
+            markReachable(root.partner);
+        }
     });
+
     const disconnectedAdded = new Set();
-    members.filter(member => !reachable.has(String(member.id))).forEach(member => {
-        if (disconnectedAdded.has(String(member.id))) return;
-        const partner = getPartner(member);
-        roots.push({ member, partner });
-        disconnectedAdded.add(String(member.id));
-        if (partner) disconnectedAdded.add(String(partner.id));
-    });
+
+    members
+        .filter(member =>
+            !reachable.has(String(member.id))
+        )
+        .forEach(member => {
+            if (disconnectedAdded.has(String(member.id))) return;
+
+            const partner = getPartner(member);
+
+            roots.push({ member, partner });
+
+            disconnectedAdded.add(String(member.id));
+
+            if (partner) {
+                disconnectedAdded.add(String(partner.id));
+            }
+        });
 
     container.innerHTML = `
         <div class="family-tree-canvas">
             <div class="family-tree-roots">
-                ${roots.map(root => createFamilyUnit(root.member, root.partner)).join('')}
+                ${roots.map(root =>
+                    createFamilyUnit(root.member, root.partner)
+                ).join("")}
             </div>
-        </div>`;
+        </div>
+    `;
 }
 
+
 function renderFamilyTree() {
-    renderTreeInto($('familyTree'));
-    renderTreeInto($('dashboardTree'));
+    renderTreeInto($("familyTree"));
+    renderTreeInto($("dashboardTree"));
 }
 
 
 /* =====================================================
-   8. FAMILY MEMBER LIST
+   11. MEMBER LIST
    ===================================================== */
 
 function renderMemberList(searchText = "") {
@@ -461,24 +790,27 @@ function renderMemberList(searchText = "") {
     const keyword = searchText.trim().toLowerCase();
 
     const filteredMembers = members.filter(member => {
-        const searchContent = [
+        const content = [
             member.fullName,
             member.nickname,
             member.hometown,
             member.biography
         ].join(" ").toLowerCase();
 
-        return searchContent.includes(keyword);
+        return content.includes(keyword);
     });
 
-    if (filteredMembers.length === 0) {
+    if (!filteredMembers.length) {
         container.innerHTML = `
             <div class="empty-state">
                 <div class="empty-icon">👨‍👩‍👧‍👦</div>
-                <h3>No family members found</h3>
-                <p>Try another search or add a new member.</p>
+                <h3>Không tìm thấy thành viên</h3>
+                <p>
+                    Hãy thử từ khóa khác hoặc thêm thành viên mới.
+                </p>
             </div>
         `;
+
         return;
     }
 
@@ -492,63 +824,65 @@ function renderMemberList(searchText = "") {
                     <h3>${escapeHTML(member.fullName)}</h3>
 
                     <p>
-                        ${escapeHTML(member.nickname || "No nickname")}
+                        ${escapeHTML(member.nickname || "Chưa có tên gọi")}
                     </p>
                 </div>
             </div>
 
             <div class="member-details">
+
                 <div>
-                    <span>Gender</span>
-                    <strong>
-                        ${escapeHTML(member.gender || "—")}
-                    </strong>
+                    <span>Giới tính</span>
+                    <strong>${escapeHTML(member.gender || "—")}</strong>
                 </div>
 
                 <div>
-                    <span>Birth Period</span>
-                    <strong>
-                        ${escapeHTML(getBirthDisplay(member))}
-                    </strong>
+                    <span>Ngày sinh</span>
+                    <strong>${escapeHTML(getBirthDisplay(member))}</strong>
                 </div>
 
                 <div>
-                    <span>Generation</span>
-                    <strong>
-                        ${calculateGeneration(member.id)}
-                    </strong>
+                    <span>Thế hệ</span>
+                    <strong>${calculateGeneration(member.id)}</strong>
                 </div>
 
                 <div>
-                    <span>Hometown</span>
-                    <strong>
-                        ${escapeHTML(member.hometown || "—")}
-                    </strong>
+                    <span>Quê quán</span>
+                    <strong>${escapeHTML(member.hometown || "—")}</strong>
                 </div>
+
             </div>
 
             <div class="member-status">
                 <span class="status-dot"></span>
-                ${member.dateOfDeath ? "Deceased" : "Living"}
+                ${member.dateOfDeath ? "Đã mất" : "Còn sống"}
             </div>
 
-            ${isAdmin() ? `<div class="member-actions">
-                <button
-                    type="button"
-                    class="edit-member-button"
-                    data-edit="${escapeHTML(member.id)}"
-                >
-                    Edit
-                </button>
+            ${
+                isAdmin()
+                    ? `
+                        <div class="member-actions">
 
-                <button
-                    type="button"
-                    class="delete-member-button"
-                    data-delete="${escapeHTML(member.id)}"
-                >
-                    Delete
-                </button>
-            </div>` : ''}
+                            <button
+                                type="button"
+                                class="edit-member-button"
+                                data-edit="${escapeHTML(member.id)}"
+                            >
+                                Chỉnh sửa
+                            </button>
+
+                            <button
+                                type="button"
+                                class="delete-member-button"
+                                data-delete="${escapeHTML(member.id)}"
+                            >
+                                Xóa
+                            </button>
+
+                        </div>
+                    `
+                    : ""
+            }
 
         </div>
     `).join("");
@@ -556,14 +890,18 @@ function renderMemberList(searchText = "") {
 
 
 /* =====================================================
-   9. RENDER ALL INFORMATION
+   12. RENDER ALL
    ===================================================== */
 
 function renderAll() {
     renderStatistics();
     renderRelationshipOptions();
     renderFamilyTree();
-    renderMemberList($("searchMember")?.value || "");
+
+    renderMemberList(
+        $("searchMember")?.value || ""
+    );
+
     updateAdminUI();
     renderPermissionManager();
     renderMemories();
@@ -572,17 +910,19 @@ function renderAll() {
 
 
 /* =====================================================
-   10. PAGE NAVIGATION
+   13. NAVIGATION
    ===================================================== */
 
 function showPage(pageName) {
-    if ((pageName === "settings" || pageName === "other") && !isAdmin()) {
+    if (
+        (pageName === "settings" || pageName === "other") &&
+        !isAdmin()
+    ) {
         alert("Chỉ quản trị viên mới được truy cập mục này.");
         pageName = "overview";
     }
-    const sections = document.querySelectorAll(".page-section");
 
-    sections.forEach(section => {
+    document.querySelectorAll(".page-section").forEach(section => {
         section.classList.add("hidden");
     });
 
@@ -602,18 +942,16 @@ function showPage(pageName) {
     const pageInfo = pageTitles[pageName];
 
     if (pageInfo) {
-        const title = $("pageTitle");
-        const subtitle = $("pageSubtitle");
+        if ($("pageTitle")) {
+            $("pageTitle").textContent = pageInfo.title;
+        }
 
-        if (title) title.textContent = pageInfo.title;
-        if (subtitle) subtitle.textContent = pageInfo.subtitle;
+        if ($("pageSubtitle")) {
+            $("pageSubtitle").textContent = pageInfo.subtitle;
+        }
     }
 
-    const formSection = $("memberFormSection");
-
-    if (formSection) {
-        formSection.classList.add("hidden");
-    }
+    $("memberFormSection")?.classList.add("hidden");
 
     window.location.hash = pageName;
 }
@@ -621,38 +959,36 @@ function showPage(pageName) {
 
 function setupNavigation() {
     document.querySelectorAll("[data-section]").forEach(link => {
-        link.addEventListener("click", function (event) {
+        link.addEventListener("click", event => {
             event.preventDefault();
-
-            showPage(this.dataset.section);
+            showPage(link.dataset.section);
         });
     });
 
     const initialPage = window.location.hash.replace("#", "");
 
-    if (pageTitles[initialPage]) {
-        showPage(initialPage);
-    } else {
-        showPage("overview");
-    }
+    showPage(
+        pageTitles[initialPage]
+            ? initialPage
+            : "overview"
+    );
 }
 
 
 /* =====================================================
-   11. OPEN AND CLOSE MEMBER FORM
+   14. MEMBER FORM
    ===================================================== */
 
 function openMemberForm(memberId = null) {
     if (!isAdmin()) {
-        alert("Only administrators can add or edit family members.");
+        alert("Chỉ quản trị viên mới được thêm hoặc chỉnh sửa thành viên.");
         return;
     }
-    // The member form is available only from the Family Members section.
+
     showPage("members");
 
     const formSection = $("memberFormSection");
     const form = $("memberForm");
-    const formTitle = $("formTitle");
 
     if (!formSection || !form) return;
 
@@ -674,15 +1010,20 @@ function openMemberForm(memberId = null) {
 
         if (!member) return;
 
-        if (formTitle) {
-            formTitle.textContent = "Edit Family Member";
+        if ($("formTitle")) {
+            $("formTitle").textContent = "Chỉnh sửa thành viên";
         }
 
         $("memberId").value = member.id;
         $("fullName").value = member.fullName || "";
         $("nickname").value = member.nickname || "";
         $("gender").value = member.gender || "";
-        $("birthPeriod").value = member.birthPeriod || birthPeriodFromDate(member.dateOfBirth) || "";
+
+        $("birthPeriod").value =
+            member.birthPeriod ||
+            birthPeriodFromDate(member.dateOfBirth) ||
+            "";
+
         $("dateOfBirth").value = member.dateOfBirth || "";
         $("dateOfDeath").value = member.dateOfDeath || "";
         $("hometown").value = member.hometown || "";
@@ -695,10 +1036,8 @@ function openMemberForm(memberId = null) {
             $("photoPreview").classList.remove("hidden");
         }
 
-    } else {
-        if (formTitle) {
-            formTitle.textContent = "Add Family Member";
-        }
+    } else if ($("formTitle")) {
+        $("formTitle").textContent = "Thêm thành viên";
     }
 
     renderRelationshipOptions();
@@ -721,29 +1060,31 @@ function openMemberForm(memberId = null) {
 
 
 function closeMemberForm() {
-    const formSection = $("memberFormSection");
-
-    if (formSection) {
-        formSection.classList.add("hidden");
-    }
+    $("memberFormSection")?.classList.add("hidden");
 }
 
 
 /* =====================================================
-   12. ADD OR UPDATE MEMBER
+   15. ADD OR UPDATE MEMBER
    ===================================================== */
 
-function handleMemberSubmit(event) {
+async function handleMemberSubmit(event) {
     event.preventDefault();
+
     if (!isAdmin()) {
-        alert("Only administrators can add or edit family members.");
+        alert("Chỉ quản trị viên mới được thêm hoặc chỉnh sửa thành viên.");
         return;
     }
 
     const birthDate = $("dateOfBirth")?.value || "";
     const deathDate = $("dateOfDeath")?.value || "";
-    if (birthDate && deathDate && deathDate < birthDate) {
-        alert("Date of death cannot be earlier than date of birth.");
+
+    if (
+        birthDate &&
+        deathDate &&
+        deathDate < birthDate
+    ) {
+        alert("Ngày mất không thể trước ngày sinh.");
         $("dateOfDeath")?.focus();
         return;
     }
@@ -751,28 +1092,28 @@ function handleMemberSubmit(event) {
     const fullName = $("fullName")?.value.trim();
 
     if (!fullName) {
-        alert("Please enter the full name.");
+        alert("Vui lòng nhập họ và tên.");
         return;
     }
 
     const memberId = $("memberId")?.value;
-
     const existingMember = memberId
         ? getMember(memberId)
         : null;
 
     const newMember = {
-        id: memberId || (
-            "member_" + Date.now() + "_" +
-            Math.random().toString(36).slice(2, 7)
-        ),
-
-        fullName: fullName,
+        id: memberId || generateId("member"),
+        fullName,
         nickname: $("nickname")?.value.trim() || "",
         gender: $("gender")?.value || "",
-        dateOfBirth: $("dateOfBirth")?.value || "",
-        birthPeriod: $("birthPeriod")?.value || (birthPeriodFromDate($("dateOfBirth")?.value || "")) || "",
-        dateOfDeath: $("dateOfDeath")?.value || "",
+        dateOfBirth: birthDate,
+
+        birthPeriod:
+            $("birthPeriod")?.value ||
+            birthPeriodFromDate(birthDate) ||
+            "",
+
+        dateOfDeath: deathDate,
         hometown: $("hometown")?.value.trim() || "",
 
         fatherId: $("fatherId")?.value || "",
@@ -782,127 +1123,173 @@ function handleMemberSubmit(event) {
         biography: $("biography")?.value.trim() || "",
         photo: currentPhoto,
 
-        createdAt: existingMember?.createdAt || new Date().toISOString(),
+        createdAt:
+            existingMember?.createdAt ||
+            new Date().toISOString(),
+
         updatedAt: new Date().toISOString()
     };
 
-    const originalMembers = [...members];
-
-    if (existingMember) {
-        members = members.map(member =>
-            String(member.id) === String(memberId)
-                ? newMember
-                : member
-        );
-    } else {
-        members.push(newMember);
-    }
-
-    // Avoid assigning a person as their own parent.
     if (
         newMember.fatherId === newMember.id ||
         newMember.motherId === newMember.id
     ) {
-        alert("A member cannot be their own parent.");
-        members = originalMembers;
+        alert("Một thành viên không thể là cha hoặc mẹ của chính mình.");
         return;
     }
 
-    if (!saveMembers()) {
-        members = originalMembers;
+    if (
+        newMember.fatherId &&
+        newMember.fatherId === newMember.motherId
+    ) {
+        alert("Không thể chọn cùng một người làm cả cha và mẹ.");
         return;
     }
 
-    closeMemberForm();
-    renderAll();
+    const submitButton = event.submitter;
 
-    alert(
-        existingMember
-            ? "Family member updated successfully."
-            : "Family member added successfully."
-    );
+    if (submitButton) submitButton.disabled = true;
+
+    try {
+        await saveDocument("members", newMember);
+
+        if (existingMember) {
+            members = members.map(member =>
+                String(member.id) === String(memberId)
+                    ? newMember
+                    : member
+            );
+        } else {
+            members.push(newMember);
+        }
+
+        closeMemberForm();
+        renderAll();
+
+        alert(
+            existingMember
+                ? "Đã cập nhật thành viên lên hệ thống."
+                : "Đã thêm thành viên lên hệ thống."
+        );
+
+    } catch (error) {
+        console.error("Lỗi lưu thành viên:", error);
+
+        alert(
+            "Không thể lưu thành viên lên Firestore.\n\n" +
+            (error.message || "Vui lòng kiểm tra kết nối và quyền Admin.")
+        );
+
+    } finally {
+        if (submitButton) submitButton.disabled = false;
+    }
 }
 
 
 /* =====================================================
-   13. DELETE MEMBER
+   16. DELETE MEMBER
    ===================================================== */
 
-function deleteMember(memberId) {
+async function deleteMember(memberId) {
     if (!isAdmin()) {
-        alert("Only administrators can delete family members.");
+        alert("Chỉ quản trị viên mới được xóa thành viên.");
         return;
     }
+
     const member = getMember(memberId);
 
     if (!member) return;
 
-    const confirmed = confirm(
-        `Are you sure you want to delete ${member.fullName}?`
-    );
-
-    if (!confirmed) return;
-
-    const originalMembers = [...members];
-
-    members = members.filter(
-        item => String(item.id) !== String(memberId)
-    );
-
-    // Remove relationships that refer to the deleted member.
-    members = members.map(item => ({
-        ...item,
-
-        fatherId:
-            String(item.fatherId) === String(memberId)
-                ? ""
-                : item.fatherId,
-
-        motherId:
-            String(item.motherId) === String(memberId)
-                ? ""
-                : item.motherId,
-
-        spouseId:
-            String(item.spouseId) === String(memberId)
-                ? ""
-                : item.spouseId
-    }));
-
-    if (!saveMembers()) {
-        members = originalMembers;
+    if (!confirm(`Bạn có chắc chắn muốn xóa ${member.fullName}?`)) {
         return;
     }
 
-    renderAll();
+    try {
+        // Lưu lại những thành viên có liên kết cần cập nhật.
+        const affectedMembers = members
+            .filter(item =>
+                String(item.id) !== String(memberId) &&
+                (
+                    String(item.fatherId || "") === String(memberId) ||
+                    String(item.motherId || "") === String(memberId) ||
+                    String(item.spouseId || "") === String(memberId)
+                )
+            )
+            .map(item => ({
+                ...item,
+                fatherId:
+                    String(item.fatherId || "") === String(memberId)
+                        ? ""
+                        : item.fatherId || "",
+                motherId:
+                    String(item.motherId || "") === String(memberId)
+                        ? ""
+                        : item.motherId || "",
+                spouseId:
+                    String(item.spouseId || "") === String(memberId)
+                        ? ""
+                        : item.spouseId || "",
+                updatedAt: new Date().toISOString()
+            }));
+
+        // Cập nhật liên kết trước, sau đó xóa thành viên.
+        for (const item of affectedMembers) {
+            await saveDocument("members", item);
+        }
+
+        await deleteDocument("members", memberId);
+
+        members = members
+            .filter(item => String(item.id) !== String(memberId))
+            .map(item =>
+                affectedMembers.find(
+                    changed => String(changed.id) === String(item.id)
+                ) || item
+            );
+
+        renderAll();
+
+        alert("Đã xóa thành viên.");
+
+    } catch (error) {
+        console.error("Lỗi xóa thành viên:", error);
+
+        alert(
+            "Không thể xóa thành viên trên Firestore.\n" +
+            (error.message || "")
+        );
+
+        await loadFirestoreData();
+        renderAll();
+    }
 }
 
 
 /* =====================================================
-   14. PHOTO UPLOAD
+   17. PHOTO UPLOAD
    ===================================================== */
 
 function handlePhotoUpload(event) {
-    const file = event.target.files[0];
+    const file = event.target.files?.[0];
 
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-        alert("Please select an image file.");
+        alert("Vui lòng chọn một tệp hình ảnh.");
         event.target.value = "";
         return;
     }
 
     if (file.size > 2 * 1024 * 1024) {
-        alert("Image size must be less than 2 MB.");
+        alert("Dung lượng ảnh phải nhỏ hơn 2 MB.");
         event.target.value = "";
         return;
     }
 
     const reader = new FileReader();
 
-    reader.onload = function (e) {
-        currentPhoto = e.target.result;
+    reader.onload = eventResult => {
+        currentPhoto = eventResult.target.result;
 
         if ($("photoPreview")) {
             $("photoPreview").src = currentPhoto;
@@ -910,12 +1297,16 @@ function handlePhotoUpload(event) {
         }
     };
 
+    reader.onerror = () => {
+        alert("Không thể đọc tệp hình ảnh.");
+    };
+
     reader.readAsDataURL(file);
 }
 
 
 /* =====================================================
-   15. SEARCH
+   18. SEARCH
    ===================================================== */
 
 function setupSearch() {
@@ -934,11 +1325,7 @@ function setupSearch() {
 
     if (globalSearch) {
         globalSearch.addEventListener("input", function () {
-            const memberPage = $("members");
-
-            if (memberPage) {
-                showPage("members");
-            }
+            showPage("members");
 
             if (memberSearch) {
                 memberSearch.value = this.value;
@@ -951,92 +1338,1132 @@ function setupSearch() {
 
 
 /* =====================================================
-   16. BUTTON EVENTS
+   19. MEMORY STORAGE
    ===================================================== */
 
-function setupButtons() {
+function getMemories() {
+    return memories;
+}
 
-    // Only administrators can create family-member records.
-    const addMemberButton = $("addMemberButton");
 
-    if (addMemberButton) {
-        addMemberButton.addEventListener("click", function () {
-            if (!isAdmin()) return alert("Chỉ quản trị viên mới được thêm thành viên.");
-            showPage("members");
-            openMemberForm();
+async function saveMemories(items) {
+    if (!isAdmin()) {
+        alert("Chỉ quản trị viên mới được lưu kỷ niệm.");
+        return false;
+    }
+
+    try {
+        for (const item of items) {
+            await saveDocument("memories", item);
+        }
+
+        memories = items;
+
+        return true;
+
+    } catch (error) {
+        console.error("Không thể lưu kỷ niệm:", error);
+
+        alert(
+            "Không thể lưu kỷ niệm lên Firestore.\n" +
+            (error.message || "")
+        );
+
+        return false;
+    }
+}
+
+
+/* =====================================================
+   20. ADMIN INTERFACE
+   ===================================================== */
+
+function updateAdminUI() {
+    const admin = isAdmin();
+
+    if ($("addMemberButton")) {
+        $("addMemberButton").hidden = !admin;
+    }
+
+    const settingsLink = document.querySelector(
+        '[data-section="settings"]'
+    );
+
+    if (settingsLink) {
+        settingsLink.hidden = !admin;
+    }
+
+    const otherLink = document.querySelector(
+        '[data-section="other"]'
+    );
+
+    if (otherLink) {
+        otherLink.hidden = !admin;
+    }
+
+    if ($("permissionPanel")) {
+        $("permissionPanel").hidden = !admin;
+    }
+
+    if ($("backupImportPanel")) {
+        $("backupImportPanel").hidden = !admin;
+    }
+
+    const name = document.querySelector(".admin-details strong");
+    const role = document.querySelector(".admin-details span");
+
+    if (name) {
+        name.textContent = admin
+            ? "Quản trị viên"
+            : (
+                getMember(currentMemberId())?.fullName ||
+                "Thành viên"
+            );
+    }
+
+    if (role) {
+        role.textContent = admin
+            ? "Quản trị viên"
+            : "Thành viên";
+    }
+
+    const hint = $("memoryPermissionHint");
+
+    if (hint) {
+        hint.textContent = admin
+            ? "Quản trị viên có thể thêm hình ảnh và sự kiện."
+            : (
+                canUploadPhotos()
+                    ? "Bạn được phép thêm ảnh gia đình."
+                    : "Bạn chưa được cấp quyền thêm ảnh. Vui lòng liên hệ quản trị viên."
+            );
+    }
+
+    const type = $("memoryType");
+    const save = $("saveMemoryButton");
+
+    if (type && !admin) {
+        const eventOption = type.querySelector(
+            'option[value="event"]'
+        );
+
+        if (eventOption) {
+            eventOption.disabled = true;
+        }
+
+        type.value = "photo";
+    }
+
+    if (save) {
+        save.disabled = !admin && !canUploadPhotos();
+    }
+
+    const form = $("memoryForm");
+
+    if (form) {
+        form.classList.toggle(
+            "permission-locked",
+            !admin && !canUploadPhotos()
+        );
+    }
+}
+
+
+/* =====================================================
+   21. PERMISSION MANAGER
+   ===================================================== */
+
+function renderPermissionManager() {
+    const container = $("permissionManager");
+
+    if (!container || !isAdmin()) return;
+
+    const permissions = getPermissionMap();
+
+    if (!members.length) {
+        container.innerHTML = `
+            <p class="muted-note">
+                Hãy thêm thành viên trước khi phân quyền.
+            </p>
+        `;
+
+        return;
+    }
+
+    container.innerHTML = `
+        <div class="permission-table-wrap">
+
+            <table class="permission-table">
+
+                <thead>
+                    <tr>
+                        <th>Thành viên</th>
+                        <th>Vai trò hiển thị</th>
+                        <th>Được thêm ảnh</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    ${members.map(member => {
+                        const permission =
+                            permissions[String(member.id)] || {};
+
+                        return `
+                            <tr>
+
+                                <td>
+                                    ${escapeHTML(member.fullName || "Chưa đặt tên")}
+                                </td>
+
+                                <td>
+                                    <select
+                                        data-role-member="${escapeHTML(member.id)}"
+                                    >
+                                        <option
+                                            value="member"
+                                            ${permission.role !== "admin" ? "selected" : ""}
+                                        >
+                                            Thành viên
+                                        </option>
+
+                                        <option
+                                            value="admin"
+                                            ${permission.role === "admin" ? "selected" : ""}
+                                        >
+                                            Quản trị viên
+                                        </option>
+                                    </select>
+                                </td>
+
+                                <td>
+                                    <input
+                                        type="checkbox"
+                                        data-photo-member="${escapeHTML(member.id)}"
+                                        ${permission.canUploadPhotos ? "checked" : ""}
+                                        aria-label="Cho phép thêm ảnh"
+                                    >
+                                </td>
+
+                            </tr>
+                        `;
+                    }).join("")}
+                </tbody>
+
+            </table>
+
+        </div>
+    `;
+
+    container.querySelectorAll("[data-role-member]").forEach(select => {
+        select.addEventListener("change", () => {
+            const map = getPermissionMap();
+            const id = select.dataset.roleMember;
+
+            map[id] = {
+                ...(map[id] || {}),
+                role: select.value,
+                canUploadPhotos: Boolean(
+                    map[id]?.canUploadPhotos
+                )
+            };
+
+            savePermissionMap(map);
+
+            alert(
+                "Đã lưu vai trò hiển thị. Quyền Admin thực tế vẫn do Firebase quản lý."
+            );
         });
+    });
+
+    container.querySelectorAll("[data-photo-member]").forEach(input => {
+        input.addEventListener("change", () => {
+            const map = getPermissionMap();
+            const id = input.dataset.photoMember;
+
+            map[id] = {
+                ...(map[id] || {}),
+                role: map[id]?.role || "member",
+                canUploadPhotos: input.checked
+            };
+
+            savePermissionMap(map);
+        });
+    });
+}
+
+
+/* =====================================================
+   22. RENDER FAMILY MEMORIES
+   ===================================================== */
+
+function renderMemories() {
+    const container = $("memoryList");
+
+    if (!container) return;
+
+    const items = [...getMemories()].sort(
+        (a, b) => {
+            const dateA = typeof a.createdAt === "number"
+                ? a.createdAt
+                : new Date(a.createdAt || 0).getTime();
+
+            const dateB = typeof b.createdAt === "number"
+                ? b.createdAt
+                : new Date(b.createdAt || 0).getTime();
+
+            return dateB - dateA;
+        }
+    );
+
+    if (!items.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon">📷</div>
+                <h3>Chưa có kỷ niệm</h3>
+                <p>
+                    Hãy thêm hình ảnh hoặc sự kiện đầu tiên.
+                </p>
+            </div>
+        `;
+
+        return;
     }
 
-    setupTreeControls();
-    setupMemoryForm();
+    container.innerHTML = items.map(item => `
+        <article class="memory-card">
+
+            ${
+                item.photo
+                    ? `
+                        <img
+                            src="${escapeHTML(item.photo)}"
+                            alt="${escapeHTML(item.title)}"
+                        >
+                    `
+                    : `
+                        <div class="memory-event-icon">♡</div>
+                    `
+            }
+
+            <div class="memory-card-body">
+
+                <span>
+                    ${
+                        item.type === "event"
+                            ? "Sự kiện gia đình"
+                            : "Ảnh kỷ niệm"
+                    }
+                </span>
+
+                <h3>${escapeHTML(item.title)}</h3>
+
+                <small>${escapeHTML(item.date || "")}</small>
+
+                <p>${escapeHTML(item.description || "")}</p>
+
+            </div>
+
+        </article>
+    `).join("");
+}
 
 
-    // Close form
-    const closeButton = $("closeFormButton");
-    const cancelButton = $("cancelButton");
+/* =====================================================
+   23. TREE CONTROLS
+   ===================================================== */
 
-    if (closeButton) {
-        closeButton.addEventListener("click", closeMemberForm);
+function setupTreeControls() {
+    const tree = $("familyTree");
+    const label = $("treeZoomLabel");
+
+    if (!tree) return;
+
+    let zoom = 100;
+
+    const apply = () => {
+        const canvas = tree.querySelector(".family-tree-canvas");
+
+        if (canvas) {
+            canvas.style.zoom = String(zoom / 100);
+        }
+
+        if (label) {
+            label.textContent = `${zoom}%`;
+        }
+    };
+
+    $("treeZoomIn")?.addEventListener("click", () => {
+        zoom = Math.min(160, zoom + 10);
+        apply();
+    });
+
+    $("treeZoomOut")?.addEventListener("click", () => {
+        zoom = Math.max(50, zoom - 10);
+        apply();
+    });
+
+    $("treeFullscreen")?.addEventListener("click", async () => {
+        const panel = $("treePanel");
+
+        if (!panel) return;
+
+        try {
+            if (!document.fullscreenElement) {
+                await panel.requestFullscreen();
+            } else {
+                await document.exitFullscreen();
+            }
+        } catch (error) {
+            console.error("Lỗi toàn màn hình:", error);
+            alert("Trình duyệt không hỗ trợ chế độ toàn màn hình.");
+        }
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+        $("treePanel")?.classList.toggle(
+            "tree-is-fullscreen",
+            Boolean(document.fullscreenElement)
+        );
+    });
+
+    const observer = new MutationObserver(apply);
+
+    observer.observe(tree, {
+        childList: true,
+        subtree: true
+    });
+}
+
+
+/* =====================================================
+   24. MEMORY FORM
+   ===================================================== */
+
+function setupMemoryForm() {
+    const form = $("memoryForm");
+
+    if (!form) return;
+
+    $("memoryType")?.addEventListener("change", () => {
+        const isPhoto = $("memoryType").value === "photo";
+
+        if ($("memoryPhotoGroup")) {
+            $("memoryPhotoGroup").hidden = !isPhoto;
+        }
+    });
+
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+
+        if (!isAdmin()) {
+            alert("Chỉ quản trị viên mới được thêm kỷ niệm.");
+            return;
+        }
+
+        const type = $("memoryType")?.value || "photo";
+
+        const title = $("memoryTitle")?.value.trim() || "";
+
+        if (!title) {
+            alert("Vui lòng nhập tiêu đề kỷ niệm.");
+            return;
+        }
+
+        const file = $("memoryPhoto")?.files?.[0];
+
+        if (
+            type === "photo" &&
+            file &&
+            file.size > 2 * 1024 * 1024
+        ) {
+            alert("Ảnh phải nhỏ hơn 2 MB.");
+            return;
+        }
+
+        let photo = "";
+
+        if (type === "photo" && file) {
+            photo = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+
+                reader.onload = result => resolve(result.target.result);
+                reader.onerror = reject;
+
+                reader.readAsDataURL(file);
+            }).catch(error => {
+                console.error("Không thể đọc ảnh:", error);
+                return "";
+            });
+
+            if (!photo) {
+                alert("Không thể tải ảnh. Vui lòng thử lại.");
+                return;
+            }
+        }
+
+        const item = {
+            id: generateId("memory"),
+            type,
+            title,
+            date: $("memoryDate")?.value || "",
+            description: $("memoryDescription")?.value.trim() || "",
+            photo,
+            createdAt: Date.now(),
+            createdBy: currentUser?.uid || "admin"
+        };
+
+        const button = $("saveMemoryButton");
+
+        if (button) button.disabled = true;
+
+        try {
+            await saveDocument("memories", item);
+
+            memories.push(item);
+
+            form.reset();
+
+            if ($("memoryPhotoGroup")) {
+                $("memoryPhotoGroup").hidden = false;
+            }
+
+            renderMemories();
+
+            alert("Đã lưu kỷ niệm gia đình lên Firestore.");
+
+        } catch (error) {
+            console.error("Lỗi lưu kỷ niệm:", error);
+
+            alert(
+                "Không thể lưu kỷ niệm.\n" +
+                (error.message || "")
+            );
+
+        } finally {
+            if (button) button.disabled = false;
+        }
+    });
+}
+
+
+/* =====================================================
+   25. OTHER FAMILY TREES
+   ===================================================== */
+
+function getOtherTrees() {
+    return otherTrees;
+}
+
+
+async function saveOtherTrees(items) {
+    if (!isAdmin()) {
+        alert("Chỉ quản trị viên mới được quản lý gia phả khác.");
+        return false;
     }
 
-    if (cancelButton) {
-        cancelButton.addEventListener("click", closeMemberForm);
+    try {
+        for (const tree of items) {
+            await saveDocument("otherTrees", tree);
+        }
+
+        otherTrees = items;
+
+        return true;
+
+    } catch (error) {
+        console.error("Không thể lưu gia phả khác:", error);
+
+        alert(
+            "Không thể lưu gia phả lên Firestore.\n" +
+            (error.message || "")
+        );
+
+        return false;
+    }
+}
+
+
+function renderOtherTrees() {
+    const container = $("otherTreeList");
+
+    if (!container || !isAdmin()) return;
+
+    const trees = getOtherTrees();
+
+    if (!trees.length) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <div class="empty-icon">♧</div>
+                <h3>Chưa có gia phả khác</h3>
+                <p>
+                    Thêm gia phả đầu tiên để quản lý tại đây.
+                </p>
+            </div>
+        `;
+
+        return;
     }
 
+    container.innerHTML = trees.map(tree => `
+        <article class="other-tree-card">
 
-    // Logout
-    const logoutButton = $("logoutButton");
+            <div class="other-tree-card-heading">
 
-    if (logoutButton) {
-        logoutButton.addEventListener("click", function () {
-            const confirmed = confirm("Are you sure you want to log out?");
+                <div>
+                    <h3>${escapeHTML(tree.name)}</h3>
 
-            if (confirmed) {
-                sessionStorage.removeItem("kennyLoggedIn");
-                window.location.href = "index.html";
+                    <p>
+                        ${escapeHTML(tree.description || "Chưa có mô tả")}
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    class="delete-member-button"
+                    data-delete-other-tree="${escapeHTML(tree.id)}"
+                >
+                    Xóa
+                </button>
+
+            </div>
+
+            <div class="other-tree-access">
+
+                <strong>Thành viên được phân quyền xem</strong>
+
+                <div class="other-tree-member-options">
+
+                    ${
+                        members.map(member => `
+                            <label>
+                                <input
+                                    type="checkbox"
+                                    data-other-tree="${escapeHTML(tree.id)}"
+                                    data-other-member="${escapeHTML(member.id)}"
+                                    ${
+                                        (tree.allowedMemberIds || [])
+                                            .map(String)
+                                            .includes(String(member.id))
+                                            ? "checked"
+                                            : ""
+                                    }
+                                >
+
+                                ${escapeHTML(member.fullName)}
+                            </label>
+                        `).join("")
+                        ||
+                        '<span class="muted-note">Chưa có thành viên để phân quyền.</span>'
+                    }
+
+                </div>
+
+            </div>
+
+        </article>
+    `).join("");
+}
+
+
+function setupOtherTrees() {
+    const form = $("otherTreeForm");
+
+    if (form) {
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+
+            if (!isAdmin()) {
+                alert("Chỉ quản trị viên mới được thêm gia phả.");
+                return;
+            }
+
+            const name = $("otherTreeName")?.value.trim() || "";
+
+            if (!name) {
+                alert("Vui lòng nhập tên gia phả.");
+                return;
+            }
+
+            const tree = {
+                id: generateId("other-tree"),
+                name,
+                description: $("otherTreeDescription")?.value.trim() || "",
+                allowedMemberIds: [],
+                createdAt: Date.now()
+            };
+
+            if (await saveOtherTrees([...otherTrees, tree])) {
+                form.reset();
+                renderOtherTrees();
+
+                alert("Đã thêm gia phả mới.");
             }
         });
     }
 
+    const container = $("otherTreeList");
 
-    // Member form submission
-    const memberForm = $("memberForm");
+    if (!container) return;
 
-    if (memberForm) {
-        memberForm.addEventListener("submit", handleMemberSubmit);
+    container.addEventListener("change", async event => {
+        const checkbox = event.target.closest(
+            "[data-other-tree][data-other-member]"
+        );
+
+        if (!checkbox || !isAdmin()) return;
+
+        const tree = otherTrees.find(item =>
+            String(item.id) === String(checkbox.dataset.otherTree)
+        );
+
+        if (!tree) return;
+
+        const ids = new Set(
+            (tree.allowedMemberIds || []).map(String)
+        );
+
+        if (checkbox.checked) {
+            ids.add(String(checkbox.dataset.otherMember));
+        } else {
+            ids.delete(String(checkbox.dataset.otherMember));
+        }
+
+        const updatedTree = {
+            ...tree,
+            allowedMemberIds: [...ids]
+        };
+
+        try {
+            await saveDocument("otherTrees", updatedTree);
+
+            otherTrees = otherTrees.map(item =>
+                String(item.id) === String(updatedTree.id)
+                    ? updatedTree
+                    : item
+            );
+
+        } catch (error) {
+            console.error("Lỗi cập nhật quyền gia phả:", error);
+
+            alert("Không thể cập nhật quyền truy cập.");
+
+            checkbox.checked = !checkbox.checked;
+        }
+    });
+
+    container.addEventListener("click", async event => {
+        const button = event.target.closest(
+            "[data-delete-other-tree]"
+        );
+
+        if (!button || !isAdmin()) return;
+
+        if (!confirm("Bạn có chắc chắn muốn xóa gia phả này?")) {
+            return;
+        }
+
+        const id = button.dataset.deleteOtherTree;
+
+        try {
+            await deleteDocument("otherTrees", id);
+
+            otherTrees = otherTrees.filter(
+                item => String(item.id) !== String(id)
+            );
+
+            renderOtherTrees();
+
+            alert("Đã xóa gia phả.");
+
+        } catch (error) {
+            console.error("Lỗi xóa gia phả:", error);
+            alert("Không thể xóa gia phả trên Firestore.");
+        }
+    });
+}
+
+
+/* =====================================================
+   26. BACKUP IMPORT
+   ===================================================== */
+
+function setBackupStatus(message, isError = false) {
+    const status = $("backupImportStatus");
+
+    if (!status) return;
+
+    status.textContent = message;
+    status.style.color = isError ? "#dc2626" : "#15803d";
+}
+
+
+function validateBackup(data) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new Error("Tệp sao lưu không đúng định dạng JSON.");
     }
 
+    const requiredKeys = [
+        "members",
+        "memories",
+        "otherTrees"
+    ];
 
-    // Photo upload
-    const photoInput = $("photo");
-
-    if (photoInput) {
-        photoInput.addEventListener("change", handlePhotoUpload);
+    for (const key of requiredKeys) {
+        if (!Array.isArray(data[key])) {
+            throw new Error(
+                `Tệp sao lưu thiếu danh sách "${key}" hoặc danh sách không hợp lệ.`
+            );
+        }
     }
 
-    // Keep date constraints in sync and prevent impossible birth/death dates.
+    const collections = [
+        ["members", data.members],
+        ["memories", data.memories],
+        ["otherTrees", data.otherTrees]
+    ];
+
+    for (const [name, items] of collections) {
+        const ids = new Set();
+
+        for (const item of items) {
+            if (
+                !item ||
+                typeof item !== "object" ||
+                !item.id
+            ) {
+                throw new Error(
+                    `Có dữ liệu không có mã ID trong nhóm "${name}".`
+                );
+            }
+
+            const id = String(item.id);
+
+            if (id.includes("/") || id.includes(".")) {
+                throw new Error(
+                    `ID "${id}" trong nhóm "${name}" không hợp lệ.`
+                );
+            }
+
+            if (ids.has(id)) {
+                throw new Error(
+                    `ID "${id}" bị trùng trong nhóm "${name}".`
+                );
+            }
+
+            ids.add(id);
+        }
+    }
+
+    return true;
+}
+
+
+function setupBackupImport() {
+    const fileInput = $("backupFile");
+    const previewButton = $("previewBackupButton");
+
+    if (!fileInput || !previewButton) return;
+
+    previewButton.addEventListener("click", async () => {
+        if (!isAdmin()) {
+            alert("Chỉ quản trị viên mới được nhập bản sao lưu.");
+            return;
+        }
+
+        const file = fileInput.files?.[0];
+
+        if (!file) {
+            setBackupStatus("Vui lòng chọn tệp JSON.", true);
+            return;
+        }
+
+        if (!file.name.toLowerCase().endsWith(".json")) {
+            setBackupStatus("Tệp được chọn không phải JSON.", true);
+            return;
+        }
+
+        try {
+            const content = await file.text();
+            const parsed = JSON.parse(content);
+
+            validateBackup(parsed);
+
+            backupData = parsed;
+
+            const preview = $("backupPreview");
+
+            if (preview) {
+                preview.innerHTML = `
+                    <div class="backup-preview-result">
+                        <h4>Kiểm tra bản sao lưu thành công</h4>
+
+                        <p>
+                            Thành viên:
+                            <strong>${parsed.members.length}</strong>
+                        </p>
+
+                        <p>
+                            Kỷ niệm:
+                            <strong>${parsed.memories.length}</strong>
+                        </p>
+
+                        <p>
+                            Gia phả khác:
+                            <strong>${parsed.otherTrees.length}</strong>
+                        </p>
+
+                        <p>
+                            Dữ liệu hiện có trên Firestore sẽ không bị ghi đè.
+                        </p>
+
+                        <button
+                            type="button"
+                            class="primary-button"
+                            id="confirmBackupImport"
+                        >
+                            Xác nhận nhập dữ liệu
+                        </button>
+                    </div>
+                `;
+
+                $("confirmBackupImport")?.addEventListener(
+                    "click",
+                    importBackupData
+                );
+            }
+
+            setBackupStatus(
+                "Tệp hợp lệ. Hãy kiểm tra số lượng trước khi nhập."
+            );
+
+        } catch (error) {
+            console.error("Lỗi kiểm tra bản sao lưu:", error);
+
+            backupData = null;
+
+            if ($("backupPreview")) {
+                $("backupPreview").innerHTML = "";
+            }
+
+            setBackupStatus(
+                error.message || "Không thể đọc tệp sao lưu.",
+                true
+            );
+        }
+    });
+}
+
+
+async function importBackupData() {
+    if (!isAdmin()) {
+        alert("Chỉ quản trị viên mới được nhập dữ liệu.");
+        return;
+    }
+
+    if (!backupData) {
+        setBackupStatus("Chưa có dữ liệu hợp lệ để nhập.", true);
+        return;
+    }
+
+    const confirmed = confirm(
+        "Bạn xác nhận nhập bản sao lưu lên Firestore?\n\n" +
+        "Dữ liệu đã tồn tại sẽ được giữ nguyên, không bị ghi đè."
+    );
+
+    if (!confirmed) return;
+
+    const button = $("confirmBackupImport");
+
+    if (button) button.disabled = true;
+
+    const groups = [
+        {
+            name: "members",
+            items: backupData.members
+        },
+        {
+            name: "memories",
+            items: backupData.memories
+        },
+        {
+            name: "otherTrees",
+            items: backupData.otherTrees
+        }
+    ];
+
+    const result = {
+        imported: 0,
+        skipped: 0,
+        failed: 0
+    };
+
+    setBackupStatus("Đang nhập dữ liệu. Vui lòng không đóng trang.");
+
+    try {
+        for (const group of groups) {
+            for (const item of group.items) {
+                try {
+                    const reference = doc(
+                        db,
+                        group.name,
+                        String(item.id)
+                    );
+
+                    const existing = await getDoc(reference);
+
+                    if (existing.exists()) {
+                        result.skipped++;
+                        continue;
+                    }
+
+                    const data = { ...item };
+                    delete data.id;
+
+                    await setDoc(reference, data);
+
+                    result.imported++;
+
+                } catch (error) {
+                    console.error(
+                        `Lỗi nhập dữ liệu ${group.name}:`,
+                        item.id,
+                        error
+                    );
+
+                    result.failed++;
+                }
+            }
+        }
+
+        await loadFirestoreData();
+
+        renderAll();
+
+        backupData = null;
+
+        if ($("backupFile")) {
+            $("backupFile").value = "";
+        }
+
+        if ($("backupPreview")) {
+            $("backupPreview").innerHTML = "";
+        }
+
+        setBackupStatus(
+            `Hoàn tất nhập dữ liệu. Thành công: ${result.imported}; ` +
+            `bỏ qua vì đã tồn tại: ${result.skipped}; ` +
+            `lỗi: ${result.failed}.`
+        );
+
+        alert(
+            "Đã hoàn tất quá trình nhập dữ liệu.\n\n" +
+            `Nhập thành công: ${result.imported}\n` +
+            `Đã tồn tại, không ghi đè: ${result.skipped}\n` +
+            `Lỗi: ${result.failed}`
+        );
+
+    } catch (error) {
+        console.error("Lỗi nhập bản sao lưu:", error);
+
+        setBackupStatus(
+            "Không thể hoàn tất nhập dữ liệu: " + error.message,
+            true
+        );
+
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+
+/* =====================================================
+   27. BUTTON EVENTS
+   ===================================================== */
+
+function setupButtons() {
+    $("addMemberButton")?.addEventListener("click", () => {
+        if (!isAdmin()) {
+            alert("Chỉ quản trị viên mới được thêm thành viên.");
+            return;
+        }
+
+        openMemberForm();
+    });
+
+    setupTreeControls();
+    setupMemoryForm();
+    setupBackupImport();
+
+    $("closeFormButton")?.addEventListener(
+        "click",
+        closeMemberForm
+    );
+
+    $("cancelButton")?.addEventListener(
+        "click",
+        closeMemberForm
+    );
+
+    $("logoutButton")?.addEventListener("click", async () => {
+        if (!confirm("Bạn có chắc chắn muốn đăng xuất?")) {
+            return;
+        }
+
+        try {
+            await signOut(auth);
+
+            sessionStorage.clear();
+
+            window.location.href = "index.html";
+
+        } catch (error) {
+            console.error("Lỗi đăng xuất:", error);
+            alert("Không thể đăng xuất. Vui lòng thử lại.");
+        }
+    });
+
+    $("memberForm")?.addEventListener(
+        "submit",
+        handleMemberSubmit
+    );
+
+    $("photo")?.addEventListener(
+        "change",
+        handlePhotoUpload
+    );
+
     const birthInput = $("dateOfBirth");
     const deathInput = $("dateOfDeath");
+
     const today = new Date().toISOString().slice(0, 10);
+
     if (birthInput) birthInput.max = today;
     if (deathInput) deathInput.max = today;
+
     if (birthInput && deathInput) {
         birthInput.addEventListener("change", () => {
             deathInput.min = birthInput.value || "";
-            if (deathInput.value && birthInput.value && deathInput.value < birthInput.value) {
+
+            if (
+                deathInput.value &&
+                birthInput.value &&
+                deathInput.value < birthInput.value
+            ) {
                 deathInput.value = "";
             }
         });
     }
 
-
-    // Edit and delete buttons
-    document.addEventListener("click", function (event) {
+    document.addEventListener("click", event => {
         const editButton = event.target.closest("[data-edit]");
         const deleteButton = event.target.closest("[data-delete]");
 
         if (editButton) {
-            if (!isAdmin()) return alert("Only administrators can edit family members.");
+            if (!isAdmin()) {
+                alert("Chỉ quản trị viên mới được chỉnh sửa thành viên.");
+                return;
+            }
+
             openMemberForm(editButton.dataset.edit);
         }
 
@@ -1047,368 +2474,74 @@ function setupButtons() {
 }
 
 
-
 /* =====================================================
-   16A. ROLES, PERMISSIONS AND FAMILY MEMORIES
-   ===================================================== */
-const ROLE_STORAGE_KEY = "kennyMemberPermissions";
-const MEMORY_STORAGE_KEY = "kennyFamilyMemories";
-
-function currentRole() {
-    // The login page/server should set kennyUserRole and kennyCurrentMemberId.
-    const id = currentMemberId();
-    if (id) return getPermissionMap()[id]?.role || "member";
-    return sessionStorage.getItem("kennyUserRole") || "admin";
-}
-function currentMemberId() {
-    return sessionStorage.getItem("kennyCurrentMemberId") || "";
-}
-function isAdmin() {
-    return currentRole() === "admin";
-}
-function getPermissionMap() {
-    try { return JSON.parse(localStorage.getItem(ROLE_STORAGE_KEY) || "{}") || {}; }
-    catch (_) { return {}; }
-}
-function savePermissionMap(map) {
-    localStorage.setItem(ROLE_STORAGE_KEY, JSON.stringify(map));
-}
-function canUploadPhotos() {
-    if (isAdmin()) return true;
-    const id = currentMemberId();
-    return Boolean(id && getPermissionMap()[id]?.canUploadPhotos);
-}
-function getMemories() {
-    try {
-        const data = JSON.parse(localStorage.getItem(MEMORY_STORAGE_KEY) || "[]");
-        return Array.isArray(data) ? data : [];
-    } catch (_) { return []; }
-}
-function saveMemories(items) {
-    try {
-        localStorage.setItem(MEMORY_STORAGE_KEY, JSON.stringify(items));
-        return true;
-    } catch (_) {
-        alert("Không thể lưu kỷ niệm. Bộ nhớ trình duyệt có thể đã đầy.");
-        return false;
-    }
-}
-function updateAdminUI() {
-    const addButton = $("addMemberButton");
-    if (addButton) addButton.hidden = !isAdmin();
-    const settingsLink = document.querySelector('[data-section="settings"]');
-    if (settingsLink) settingsLink.hidden = !isAdmin();
-    const otherLink = document.querySelector('[data-section="other"]');
-    if (otherLink) otherLink.hidden = !isAdmin();
-    const permissionPanel = $("permissionPanel");
-    if (permissionPanel) permissionPanel.hidden = !isAdmin();
-    const name = document.querySelector(".admin-details strong");
-    const role = document.querySelector(".admin-details span");
-    if (name) name.textContent = isAdmin() ? "Quản trị viên" : (getMember(currentMemberId())?.fullName || "Thành viên");
-    if (role) role.textContent = isAdmin() ? "Family Owner" : "Member";
-    const hint = $("memoryPermissionHint");
-    if (hint) hint.textContent = isAdmin()
-        ? "Administrators can add photos and events."
-        : (canUploadPhotos() ? "You are allowed to add family photos." : "You do not have photo-upload permission. Please contact the administrator.");
-    const type = $("memoryType");
-    const save = $("saveMemoryButton");
-    if (type && !isAdmin()) {
-        const eventOption = type.querySelector('option[value="event"]');
-        if (eventOption) eventOption.disabled = true;
-        type.value = "photo";
-    }
-    if (save) save.disabled = !isAdmin() && !canUploadPhotos();
-    const form = $("memoryForm");
-    if (form && !isAdmin() && !canUploadPhotos()) form.classList.add("permission-locked");
-    else if (form) form.classList.remove("permission-locked");
-}
-function renderPermissionManager() {
-    const container = $("permissionManager");
-    if (!container || !isAdmin()) return;
-    const permissions = getPermissionMap();
-    if (!members.length) {
-        container.innerHTML = '<p class="muted-note">Hãy thêm thành viên trước khi phân quyền.</p>';
-        return;
-    }
-    container.innerHTML = `
-      <div class="permission-table-wrap"><table class="permission-table">
-        <thead><tr><th>Family member</th><th>Role</th><th>Can upload photos</th></tr></thead>
-        <tbody>${members.map(member => {
-            const p = permissions[String(member.id)] || {};
-            return `<tr>
-              <td>${escapeHTML(member.fullName || "Chưa đặt tên")}</td>
-              <td><select data-role-member="${escapeHTML(member.id)}">
-                <option value="member" ${p.role !== "admin" ? "selected" : ""}>Member</option>
-                <option value="admin" ${p.role === "admin" ? "selected" : ""}>Administrator</option>
-              </select></td>
-              <td><input type="checkbox" data-photo-member="${escapeHTML(member.id)}" ${p.canUploadPhotos ? "checked" : ""} aria-label="Cho phép thêm ảnh"></td>
-            </tr>`;
-        }).join("")}</tbody>
-      </table></div>`;
-    container.querySelectorAll("[data-role-member]").forEach(select => {
-        select.addEventListener("change", () => {
-            const map = getPermissionMap(), id = select.dataset.roleMember;
-            map[id] = { ...(map[id] || {}), role: select.value, canUploadPhotos: Boolean(map[id]?.canUploadPhotos) };
-            savePermissionMap(map);
-        });
-    });
-    container.querySelectorAll("[data-photo-member]").forEach(input => {
-        input.addEventListener("change", () => {
-            const map = getPermissionMap(), id = input.dataset.photoMember;
-            map[id] = { ...(map[id] || {}), role: map[id]?.role || "member", canUploadPhotos: input.checked };
-            savePermissionMap(map);
-        });
-    });
-}
-function renderMemories() {
-    const container = $("memoryList");
-    if (!container) return;
-    const items = getMemories().sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0));
-    if (!items.length) {
-        container.innerHTML = '<div class="empty-state"><div class="empty-icon">📷</div><h3>Chưa có kỷ niệm</h3><p>Hãy thêm hình ảnh hoặc sự kiện đầu tiên.</p></div>';
-        return;
-    }
-    container.innerHTML = items.map(item => `
-      <article class="memory-card">
-        ${item.photo ? `<img src="${item.photo}" alt="${escapeHTML(item.title)}">` : '<div class="memory-event-icon">♡</div>'}
-        <div class="memory-card-body"><span>${item.type === "event" ? "Sự kiện gia đình" : "Ảnh kỷ niệm"}</span>
-        <h3>${escapeHTML(item.title)}</h3><small>${escapeHTML(item.date || "")}</small>
-        <p>${escapeHTML(item.description || "")}</p></div>
-      </article>`).join("");
-}
-function setupTreeControls() {
-    const tree = $("familyTree");
-    const label = $("treeZoomLabel");
-    if (!tree) return;
-    let zoom = 100;
-    const apply = () => {
-        const canvas = tree.querySelector(".family-tree-canvas");
-        if (canvas) canvas.style.zoom = String(zoom / 100);
-        if (label) label.textContent = `${zoom}%`;
-    };
-    $("treeZoomIn")?.addEventListener("click", () => { zoom = Math.min(160, zoom + 10); apply(); });
-    $("treeZoomOut")?.addEventListener("click", () => { zoom = Math.max(50, zoom - 10); apply(); });
-    $("treeFullscreen")?.addEventListener("click", async () => {
-        const panel = $("treePanel");
-        try {
-            if (!document.fullscreenElement) await panel.requestFullscreen();
-            else await document.exitFullscreen();
-        } catch (error) { alert("Trình duyệt không hỗ trợ chế độ toàn màn hình."); }
-    });
-    document.addEventListener("fullscreenchange", () => {
-        $("treePanel")?.classList.toggle("tree-is-fullscreen", Boolean(document.fullscreenElement));
-    });
-    const observer = new MutationObserver(apply);
-    observer.observe(tree, { childList: true, subtree: true });
-}
-function setupMemoryForm() {
-    const form = $("memoryForm");
-    if (!form) return;
-    $("memoryType")?.addEventListener("change", () => {
-        const isPhoto = $("memoryType").value === "photo";
-        $("memoryPhotoGroup").hidden = !isPhoto;
-    });
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-        const type = $("memoryType").value;
-        if (type === "event" && !isAdmin()) {
-            alert("Only administrators can add family events."); return;
-        }
-        if (type === "photo" && !canUploadPhotos()) {
-            alert("You have not been granted permission to upload family photos."); return;
-        }
-        const file = $("memoryPhoto").files?.[0];
-        if (type === "photo" && file && file.size > 2 * 1024 * 1024) {
-            alert("Ảnh phải nhỏ hơn 2 MB."); return;
-        }
-        let photo = "";
-        if (type === "photo" && file) {
-            photo = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = e => resolve(e.target.result);
-                reader.onerror = reject;
-                reader.readAsDataURL(file);
-            }).catch(() => "");
-        }
-        const items = getMemories();
-        items.push({
-            id: `memory-${Date.now()}`,
-            type,
-            title: $("memoryTitle").value.trim(),
-            date: $("memoryDate").value,
-            description: $("memoryDescription").value.trim(),
-            photo,
-            createdAt: Date.now(),
-            createdBy: currentMemberId() || "admin"
-        });
-        if (saveMemories(items)) {
-            form.reset();
-            $("memoryPhotoGroup").hidden = false;
-            renderMemories();
-            alert("Đã lưu kỷ niệm gia đình.");
-        }
-    });
-}
-
-/* =====================================================
-   16B. OTHER FAMILY TREES (ADMIN ONLY)
-   ===================================================== */
-const OTHER_TREES_STORAGE_KEY = "kennyOtherFamilyTrees";
-
-function getOtherTrees() {
-    try {
-        const value = JSON.parse(localStorage.getItem(OTHER_TREES_STORAGE_KEY) || "[]");
-        return Array.isArray(value) ? value : [];
-    } catch (_) { return []; }
-}
-
-function saveOtherTrees(items) {
-    try {
-        localStorage.setItem(OTHER_TREES_STORAGE_KEY, JSON.stringify(items));
-        return true;
-    } catch (_) {
-        alert("Không thể lưu danh sách gia phả. Bộ nhớ trình duyệt có thể đã đầy.");
-        return false;
-    }
-}
-
-function renderOtherTrees() {
-    const container = $("otherTreeList");
-    if (!container || !isAdmin()) return;
-    const trees = getOtherTrees();
-    if (!trees.length) {
-        container.innerHTML = '<div class="empty-state"><div class="empty-icon">♧</div><h3>Chưa có gia phả khác</h3><p>Thêm gia phả đầu tiên để quản lý tại đây.</p></div>';
-        return;
-    }
-    container.innerHTML = trees.map(tree => `
-      <article class="other-tree-card">
-        <div class="other-tree-card-heading">
-          <div><h3>${escapeHTML(tree.name)}</h3><p>${escapeHTML(tree.description || "Chưa có mô tả")}</p></div>
-          <button type="button" class="delete-member-button" data-delete-other-tree="${escapeHTML(tree.id)}">Xóa</button>
-        </div>
-        <div class="other-tree-access">
-          <strong>Thành viên được phân quyền xem</strong>
-          <div class="other-tree-member-options">
-            ${members.map(member => `<label><input type="checkbox" data-other-tree="${escapeHTML(tree.id)}" data-other-member="${escapeHTML(member.id)}" ${(tree.allowedMemberIds || []).map(String).includes(String(member.id)) ? "checked" : ""}> ${escapeHTML(member.fullName || "Thành viên")}</label>`).join("") || '<span class="muted-note">Chưa có thành viên để phân quyền.</span>'}
-          </div>
-        </div>
-      </article>`).join("");
-}
-
-function setupOtherTrees() {
-    const form = $("otherTreeForm");
-    if (form) form.addEventListener("submit", event => {
-        event.preventDefault();
-        if (!isAdmin()) return alert("Chỉ quản trị viên mới được thêm gia phả.");
-        const name = $("otherTreeName").value.trim();
-        if (!name) return;
-        const trees = getOtherTrees();
-        trees.push({ id: "other-tree-" + Date.now(), name, description: $("otherTreeDescription").value.trim(), allowedMemberIds: [], createdAt: Date.now() });
-        if (saveOtherTrees(trees)) {
-            form.reset();
-            renderOtherTrees();
-        }
-    });
-
-    const container = $("otherTreeList");
-    if (!container) return;
-    container.addEventListener("change", event => {
-        const checkbox = event.target.closest("[data-other-tree][data-other-member]");
-        if (!checkbox || !isAdmin()) return;
-        const trees = getOtherTrees();
-        const tree = trees.find(item => String(item.id) === String(checkbox.dataset.otherTree));
-        if (!tree) return;
-        const ids = new Set((tree.allowedMemberIds || []).map(String));
-        if (checkbox.checked) ids.add(String(checkbox.dataset.otherMember));
-        else ids.delete(String(checkbox.dataset.otherMember));
-        tree.allowedMemberIds = [...ids];
-        saveOtherTrees(trees);
-    });
-    container.addEventListener("click", event => {
-        const button = event.target.closest("[data-delete-other-tree]");
-        if (!button || !isAdmin()) return;
-        if (!confirm("Bạn có chắc muốn xóa gia phả này khỏi danh sách?")) return;
-        saveOtherTrees(getOtherTrees().filter(item => String(item.id) !== String(button.dataset.deleteOtherTree)));
-        renderOtherTrees();
-    });
-}
-
-  /* =====================================================
-   17. INITIALIZE APPLICATION WITH FIREBASE
+   28. FIREBASE AUTHENTICATION
    ===================================================== */
 
-async function initializeFamilyApp() {
+onAuthStateChanged(auth, async user => {
+    if (!user) {
+        sessionStorage.clear();
+        window.location.href = "index.html";
+        return;
+    }
 
     try {
-        // Connect to Firebase
-        const firebase = await import("./firebase.js");
+        currentUser = user;
 
-        const {
-            auth,
+        const roleReference = doc(
             db,
-            onAuthStateChanged,
-            doc,
-            getDoc
-        } = firebase;
+            "roles",
+            user.uid
+        );
 
-        // Wait for Firebase to restore the login session
-        const user = await new Promise((resolve) => {
-            let unsubscribe;
+        const roleSnapshot = await getDoc(roleReference);
 
-            unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-                if (unsubscribe) unsubscribe();
-                resolve(currentUser);
-            });
-        });
-
-        // Require Firebase authentication
-        if (!user) {
-            sessionStorage.clear();
-            window.location.href = "index.html";
-            return;
-        }
-
-        // Read the actual role from Firestore
-        const roleRef = doc(db, "roles", user.uid);
-        const roleSnapshot = await getDoc(roleRef);
-
-        const role = roleSnapshot.exists()
-            ? roleSnapshot.data().role
+        const role = (
+            roleSnapshot.exists() &&
+            roleSnapshot.data().role === "admin"
+        )
+            ? "admin"
             : "member";
 
-        // Save authenticated session information
         sessionStorage.setItem("kennyLoggedIn", "true");
-        sessionStorage.setItem("kennyUserRole", role);
         sessionStorage.setItem("kennyUserId", user.uid);
+        sessionStorage.setItem("kennyUserRole", role);
 
-        // Load existing local data for now.
-        // We will connect these data to Firestore in the next steps.
-        loadMembers();
+        if (firebaseInitialized) return;
 
+        firebaseInitialized = true;
+
+        // Tải dữ liệu từ Firestore.
+        await loadFirestoreData();
+
+        // Khởi tạo các chức năng giao diện.
         setupNavigation();
         setupButtons();
         setupSearch();
         setupOtherTrees();
 
+        // Hiển thị dữ liệu.
         renderAll();
 
     } catch (error) {
-        console.error("Firebase initialization error:", error);
+        console.error(
+            "Lỗi xác minh tài khoản hoặc tải dữ liệu:",
+            error
+        );
 
         alert(
-            "Không thể kết nối Firebase. " +
-            "Vui lòng kiểm tra cấu hình và đăng nhập lại."
+            "Không thể xác minh tài khoản hoặc tải dữ liệu.\n\n" +
+            (error.message || "Vui lòng kiểm tra kết nối Firebase.")
         );
+
+        try {
+            await signOut(auth);
+        } catch (signOutError) {
+            console.error("Không thể đăng xuất:", signOutError);
+        }
+
+        sessionStorage.clear();
+
+        window.location.href = "index.html";
     }
-}
-
-
-// Start application after HTML is loaded.
-if (document.readyState === "loading") {
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializeFamilyApp
-    );
-} else {
-    initializeFamilyApp();
-}
+});

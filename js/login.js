@@ -1,58 +1,60 @@
+
 import {
     auth,
     db,
     signInWithEmailAndPassword,
+    setPersistence,
+    browserLocalPersistence,
     doc,
     getDoc
 } from "./firebase.js";
 
 const loginForm = document.getElementById("loginForm");
 
-if (loginForm) {
-    loginForm.addEventListener("submit", async function (event) {
-        event.preventDefault();
+loginForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
 
-        const email = document.getElementById("username").value.trim();
-        const password = document.getElementById("password").value;
-        const error = document.getElementById("loginError");
+    const email = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value;
+    const error = document.getElementById("loginError");
 
-        error.textContent = "";
+    error.textContent = "";
 
-        try {
-            const credential = await signInWithEmailAndPassword(
-                auth,
-                email,
-                password
-            );
+    try {
+        // Giữ phiên đăng nhập sau khi đóng và mở lại trình duyệt.
+        await setPersistence(auth, browserLocalPersistence);
 
-            const user = credential.user;
+        const credential = await signInWithEmailAndPassword(
+            auth,
+            email,
+            password
+        );
 
-            const roleRef = doc(db, "roles", user.uid);
-            const roleSnapshot = await getDoc(roleRef);
+        const user = credential.user;
 
-            const role = roleSnapshot.exists() &&
-                roleSnapshot.data().role === "admin"
-                ? "admin"
-                : "member";
+        const roleRef = doc(db, "roles", user.uid);
+        const roleSnapshot = await getDoc(roleRef);
 
-            sessionStorage.setItem("kennyLoggedIn", "true");
-            sessionStorage.setItem("kennyUserRole", role);
-            sessionStorage.setItem("kennyUserId", user.uid);
+        const role = roleSnapshot.exists()
+            && roleSnapshot.data().role === "admin"
+            ? "admin"
+            : "member";
 
-            window.location.href = "family.html";
+        sessionStorage.setItem("kennyLoggedIn", "true");
+        sessionStorage.setItem("kennyUserRole", role);
+        sessionStorage.setItem("kennyUserId", user.uid);
 
-        } catch (err) {
-            console.error("Login error:", err);
+        window.location.href = "family.html";
 
-            if (
-                err.code === "auth/invalid-credential" ||
-                err.code === "auth/wrong-password" ||
-                err.code === "auth/user-not-found"
-            ) {
-                error.textContent = "Email hoặc mật khẩu không chính xác.";
-            } else {
-                error.textContent = "Đăng nhập thất bại. Vui lòng thử lại.";
-            }
+    } catch (err) {
+        console.error("Login error:", err);
+
+        if (err.code === "auth/invalid-credential") {
+            error.textContent = "Email hoặc mật khẩu không chính xác.";
+        } else if (err.code === "auth/invalid-email") {
+            error.textContent = "Địa chỉ email không hợp lệ.";
+        } else {
+            error.textContent = "Đăng nhập thất bại. Vui lòng thử lại.";
         }
-    });
-}
+    }
+});
