@@ -1333,30 +1333,73 @@ function setupOtherTrees() {
     });
 }
 
-/* =====================================================
-   17. INITIALIZE APPLICATION
+  /* =====================================================
+   17. INITIALIZE APPLICATION WITH FIREBASE
    ===================================================== */
 
-function initializeFamilyApp() {
+async function initializeFamilyApp() {
 
-    // Check login session
-    if (sessionStorage.getItem("kennyLoggedIn") !== "true") {
-        window.location.href = "index.html";
-        return;
+    try {
+        // Connect to Firebase
+        const firebase = await import("./firebase.js");
+
+        const {
+            auth,
+            db,
+            onAuthStateChanged,
+            doc,
+            getDoc
+        } = firebase;
+
+        // Wait for Firebase to restore the login session
+        const user = await new Promise((resolve) => {
+            let unsubscribe;
+
+            unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+                if (unsubscribe) unsubscribe();
+                resolve(currentUser);
+            });
+        });
+
+        // Require Firebase authentication
+        if (!user) {
+            sessionStorage.clear();
+            window.location.href = "index.html";
+            return;
+        }
+
+        // Read the actual role from Firestore
+        const roleRef = doc(db, "roles", user.uid);
+        const roleSnapshot = await getDoc(roleRef);
+
+        const role = roleSnapshot.exists()
+            ? roleSnapshot.data().role
+            : "member";
+
+        // Save authenticated session information
+        sessionStorage.setItem("kennyLoggedIn", "true");
+        sessionStorage.setItem("kennyUserRole", role);
+        sessionStorage.setItem("kennyUserId", user.uid);
+
+        // Load existing local data for now.
+        // We will connect these data to Firestore in the next steps.
+        loadMembers();
+
+        setupNavigation();
+        setupButtons();
+        setupSearch();
+        setupOtherTrees();
+
+        renderAll();
+
+    } catch (error) {
+        console.error("Firebase initialization error:", error);
+
+        alert(
+            "Không thể kết nối Firebase. " +
+            "Vui lòng kiểm tra cấu hình và đăng nhập lại."
+        );
     }
-
-    loadMembers();
-
-    // Existing installations remain in administrator mode until the login system
-    // supplies an explicit role. Member sessions must set kennyUserRole/member ID.
-    if (!sessionStorage.getItem("kennyUserRole")) sessionStorage.setItem("kennyUserRole", "admin");
-
-    setupNavigation();
-    setupButtons();
-    setupSearch();
-    setupOtherTrees();
-
-    renderAll();
 }
 
 
