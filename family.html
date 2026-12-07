@@ -55,7 +55,7 @@
             </a>
             <a href="#other" class="nav-link" data-section="other" id="otherNavLink" hidden>
                 <span class="menu-icon">⋯</span>
-                <span>Khác</span>
+                <span>Gia phả</span>
             </a>
             <a href="#settings" class="nav-link" data-section="settings">
                 <span class="menu-icon">⚙</span>
@@ -664,37 +664,26 @@
             </div>
         </section>
 
-        <!-- OTHER FAMILY TREES: ADMIN ONLY -->
+        <!-- FAMILY TREES: TWO SEPARATE GENEALOGIES -->
         <section id="other" class="page-section hidden">
             <div class="page-toolbar">
                 <div>
-                    <h2>Khác</h2>
-                    <p>Quản lý các gia phả khác và quyền truy cập của thành viên.</p>
+                    <h2>Gia phả</h2>
+                    <p>Chọn gia phả họ Phạm hoặc gia phả họ Nguyễn.</p>
                 </div>
-                <span class="admin-only-tag">ADMIN</span>
+                <span class="admin-only-tag" id="treeAdminTag" hidden>ADMIN</span>
             </div>
             <div class="panel permission-panel">
                 <div class="permission-heading">
                     <div>
-                        <h3>Thêm gia phả khác</h3>
-                        <p>Chỉ quản trị viên được xem, tạo và phân quyền cho các gia phả trong mục này.</p>
+                        <h3>Hai gia phả của gia đình</h3>
+                        <p>Mỗi gia phả có danh sách thành viên và sơ đồ quan hệ riêng.</p>
                     </div>
                 </div>
-                <form id="otherTreeForm" class="other-tree-form">
-                    <div class="form-group">
-                        <label for="otherTreeName">Tên gia phả</label>
-                        <input id="otherTreeName" type="text" maxlength="100" placeholder="Ví dụ: Gia phả bên ngoại" required>
-                    </div>
-                    <div class="form-group">
-                        <label for="otherTreeDescription">Mô tả (không bắt buộc)</label>
-                        <input id="otherTreeDescription" type="text" maxlength="250" placeholder="Thông tin giới thiệu về gia phả">
-                    </div>
-                    <button type="submit" class="primary-button">+ Thêm gia phả</button>
-                </form>
                 <div id="otherTreeList" class="other-tree-list">
-                    <div class="empty-state"><div class="empty-icon">♧</div><h3>Chưa có gia phả khác</h3><p>Thêm gia phả đầu tiên để quản lý tại đây.</p></div>
+                    <div class="empty-state"><div class="empty-icon">♧</div><h3>Đang tải gia phả...</h3></div>
                 </div>
-                <p class="permission-footnote">Phân quyền trong phiên bản này được lưu trong bộ nhớ trình duyệt hiện tại. Muốn áp dụng an toàn cho nhiều tài khoản và thiết bị, cần đồng bộ quyền qua máy chủ/cơ sở dữ liệu.</p>
+                <div id="treePermissionManager" class="tree-permission-manager"></div>
             </div>
         </section>
 

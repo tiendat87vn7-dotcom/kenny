@@ -22,6 +22,8 @@ import {
     getDoc,
     collection,
     getDocs,
+    query,
+    where,
     setDoc,
     deleteDoc,
     onSnapshot
@@ -65,6 +67,8 @@ export {
     getDoc,
     collection,
     getDocs,
+    query,
+    where,
     setDoc,
     deleteDoc,
     onSnapshot

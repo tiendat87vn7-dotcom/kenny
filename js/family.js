@@ -25,6 +25,8 @@ import {
     getDoc,
     collection,
     getDocs,
+    query,
+    where,
     setDoc,
     deleteDoc,
     signOut
@@ -43,8 +45,13 @@ const OTHER_TREES_STORAGE_KEY = "kennyOtherFamilyTrees";
 const $ = id => document.getElementById(id);
 
 let members = [];
+let allFamilyMembers = [];
 let memories = [];
-let otherTrees = [];
+let otherTrees = []; // Giữ nguyên dữ liệu cũ, không dùng làm hai gia phả chính.
+let familyTrees = [];
+let roleAccounts = [];
+let currentRoleData = {};
+let activeTreeId = "tree_pham";
 
 let currentPhoto = "";
 let firebaseInitialized = false;
@@ -74,8 +81,8 @@ const pageTitles = {
         subtitle: "Quản lý thông tin gia đình"
     },
     other: {
-        title: "Khác",
-        subtitle: "Quản lý các gia phả khác và quyền truy cập"
+        title: "Gia phả",
+        subtitle: "Chọn gia phả họ Phạm hoặc gia phả họ Nguyễn"
     }
 };
 
@@ -206,40 +213,108 @@ async function loadCollection(collectionName) {
 }
 
 
-async function loadFirestoreData() {
-    const [
-        remoteMembers,
-        remoteMemories,
-        remoteTrees
-    ] = await Promise.all([
-        loadCollection("members"),
-        loadCollection("memories"),
-        loadCollection("otherTrees")
-    ]);
+const DEFAULT_FAMILY_TREES = [
+    { id: "tree_pham", name: "Gia phả họ Phạm", description: "Gia phả hiện tại — giữ nguyên toàn bộ dữ liệu đang có." },
+    { id: "tree_nguyen", name: "Gia Phả họ Nguyễn", description: "Gia phả mới, dữ liệu riêng biệt." }
+];
 
-    // Bỏ qua tài liệu thử nghiệm cũ nếu không có trường fullName.
-    // Không xóa tài liệu này khỏi Firestore.
-    const validMembers = remoteMembers.filter(
-        member => member.fullName
-    );
-
-    // Nếu Firestore chưa có dữ liệu thật, giữ khả năng đọc dữ liệu
-    // cũ trong localStorage. Không tự động ghi đè Firestore.
-    if (validMembers.length > 0) {
-        members = validMembers;
-    } else {
-        members = readLocalArray(STORAGE_KEY);
-    }
-
-    memories = remoteMemories.length > 0
-        ? remoteMemories
-        : readLocalArray(MEMORY_STORAGE_KEY);
-
-    otherTrees = remoteTrees.length > 0
-        ? remoteTrees
-        : readLocalArray(OTHER_TREES_STORAGE_KEY);
+function getAllowedTreeIds() {
+    if (isAdmin()) return DEFAULT_FAMILY_TREES.map(tree => tree.id);
+    return Array.isArray(currentRoleData.viewTreeIds)
+        ? currentRoleData.viewTreeIds.filter(id => DEFAULT_FAMILY_TREES.some(tree => tree.id === id))
+        : [];
 }
 
+function canViewTree(treeId) {
+    return isAdmin() || getAllowedTreeIds().includes(String(treeId));
+}
+
+function canAddToTree(treeId) {
+    if (isAdmin()) return true;
+    return Array.isArray(currentRoleData.addTreeIds) && currentRoleData.addTreeIds.includes(String(treeId));
+}
+
+function applyActiveTreeLabels() {
+    const selectedTree = familyTrees.find(tree => tree.id === activeTreeId)
+        || DEFAULT_FAMILY_TREES.find(tree => tree.id === activeTreeId);
+    if (!selectedTree) return;
+    pageTitles.tree.title = selectedTree.name;
+    pageTitles.tree.subtitle = `Sơ đồ các thế hệ trong ${selectedTree.name}`;
+    pageTitles.members.title = `Thành viên — ${selectedTree.name}`;
+    pageTitles.members.subtitle = `Danh sách thành viên thuộc ${selectedTree.name}`;
+    const treeHeading = document.querySelector('#tree .page-toolbar h2');
+    const treeSubheading = document.querySelector('#tree .page-toolbar p');
+    if (treeHeading) treeHeading.textContent = selectedTree.name;
+    if (treeSubheading) treeSubheading.textContent = pageTitles.tree.subtitle;
+}
+
+async function loadMembersForTree(treeId) {
+    if (!treeId || !canViewTree(treeId)) {
+        members = [];
+        activeTreeId = "";
+        renderAll();
+        return;
+    }
+    const snapshot = await getDocs(query(
+        collection(db, "members"),
+        where("treeId", "==", String(treeId))
+    ));
+    members = snapshot.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => item.fullName);
+    if (!isAdmin()) allFamilyMembers = members.slice();
+    activeTreeId = String(treeId);
+    applyActiveTreeLabels();
+    renderAll();
+}
+
+async function loadFirestoreData() {
+    // Gia phả cố định, không cho tạo/xóa thêm để luôn chỉ có đúng hai gia phả.
+    if (isAdmin()) {
+        for (const tree of DEFAULT_FAMILY_TREES) {
+            await setDoc(doc(db, "familyTrees", tree.id), {
+                name: tree.name,
+                description: tree.description
+            }, { merge: true });
+        }
+        familyTrees = await loadCollection("familyTrees");
+        roleAccounts = await loadCollection("roles");
+
+        // Chuyển dữ liệu hiện tại sang Gia phả họ Phạm bằng cách chỉ bổ sung treeId.
+        // Không xóa, đổi mã hoặc sửa các thông tin/quan hệ đang có.
+        const allMembers = await loadCollection("members");
+        for (const member of allMembers) {
+            if (member.fullName && !member.treeId) {
+                await setDoc(doc(db, "members", String(member.id)), { treeId: "tree_pham" }, { merge: true });
+                member.treeId = "tree_pham";
+            }
+        }
+        allFamilyMembers = allMembers.filter(member => member.fullName);
+        members = allFamilyMembers.filter(member => member.treeId === activeTreeId);
+    } else {
+        familyTrees = [];
+        roleAccounts = [];
+        allFamilyMembers = [];
+        const allowed = getAllowedTreeIds();
+        for (const treeId of allowed) {
+            const snap = await getDoc(doc(db, "familyTrees", treeId));
+            if (snap.exists()) familyTrees.push({ id: snap.id, ...snap.data() });
+        }
+        activeTreeId = allowed[0] || "";
+        if (activeTreeId) {
+            const snap = await getDocs(query(collection(db, "members"), where("treeId", "==", activeTreeId)));
+            members = snap.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => item.fullName);
+            allFamilyMembers = members.slice();
+        } else {
+            members = [];
+            allFamilyMembers = [];
+        }
+    }
+
+    const remoteMemories = await loadCollection("memories");
+    memories = remoteMemories.length > 0 ? remoteMemories : readLocalArray(MEMORY_STORAGE_KEY);
+    // Legacy collection is intentionally left untouched for backward compatibility.
+    otherTrees = await loadCollection("otherTrees");
+    applyActiveTreeLabels();
+}
 
 function readLocalArray(key) {
     try {
@@ -257,29 +332,23 @@ function readLocalArray(key) {
 
 
 async function saveDocument(collectionName, item) {
-    if (!isAdmin()) {
-        throw new Error("Chỉ quản trị viên mới được lưu dữ liệu.");
-    }
-
-    if (!item || !item.id) {
-        throw new Error("Dữ liệu không có mã định danh.");
-    }
-
+    if (!item || !item.id) throw new Error("Dữ liệu không có mã định danh.");
     const id = String(item.id);
+    if (id.includes("/")) throw new Error("Mã dữ liệu không hợp lệ.");
 
-    if (id.includes("/")) {
-        throw new Error("Mã dữ liệu không hợp lệ.");
+    if (collectionName === "members") {
+        if (!isAdmin()) {
+            if (!item.treeId || !canAddToTree(item.treeId)) throw new Error("Bạn chưa được cấp quyền thêm thành viên trong gia phả này.");
+            if (item.createdByUid !== auth.currentUser?.uid) throw new Error("Không xác minh được tài khoản tạo hồ sơ.");
+        }
+    } else if (!isAdmin()) {
+        throw new Error("Chỉ quản trị viên mới được lưu dữ liệu này.");
     }
 
     const data = { ...item };
     delete data.id;
-
-    await setDoc(
-        doc(db, collectionName, id),
-        data
-    );
+    await setDoc(doc(db, collectionName, id), data);
 }
-
 
 async function deleteDocument(collectionName, id) {
     if (!isAdmin()) {
@@ -913,6 +982,7 @@ function renderAll() {
     renderPermissionManager();
     renderMemories();
     renderOtherTrees();
+    renderAccountMemberOptions();
 }
 
 
@@ -921,12 +991,13 @@ function renderAll() {
    ===================================================== */
 
 function showPage(pageName) {
-    if (
-        (pageName === "settings" || pageName === "other") &&
-        !isAdmin()
-    ) {
+    if (pageName === "settings" && !isAdmin()) {
         alert("Chỉ quản trị viên mới được truy cập mục này.");
         pageName = "overview";
+    }
+    if ((pageName === "tree" || pageName === "members") && !activeTreeId) {
+        alert("Vui lòng chọn gia phả mà bạn được cấp quyền trước.");
+        pageName = "other";
     }
 
     document.querySelectorAll(".page-section").forEach(section => {
@@ -987,8 +1058,12 @@ function setupNavigation() {
    ===================================================== */
 
 function openMemberForm(memberId = null) {
-    if (!isAdmin()) {
-        alert("Chỉ quản trị viên mới được thêm hoặc chỉnh sửa thành viên.");
+    if (memberId && !isAdmin()) {
+        alert("Bạn chỉ được thêm thành viên mới, không được chỉnh sửa hồ sơ.");
+        return;
+    }
+    if (!activeTreeId || !canAddToTree(activeTreeId)) {
+        alert("Bạn chưa được cấp quyền thêm thành viên trong gia phả đang chọn.");
         return;
     }
 
@@ -1078,8 +1153,12 @@ function closeMemberForm() {
 async function handleMemberSubmit(event) {
     event.preventDefault();
 
-    if (!isAdmin()) {
-        alert("Chỉ quản trị viên mới được thêm hoặc chỉnh sửa thành viên.");
+    if (!activeTreeId || !canAddToTree(activeTreeId)) {
+        alert("Bạn chưa được cấp quyền thêm thành viên trong gia phả đang chọn.");
+        return;
+    }
+    if ($("memberId")?.value && !isAdmin()) {
+        alert("Thành viên chỉ được thêm hồ sơ mới.");
         return;
     }
 
@@ -1129,6 +1208,8 @@ async function handleMemberSubmit(event) {
 
         biography: $("biography")?.value.trim() || "",
         photo: currentPhoto,
+        treeId: existingMember?.treeId || activeTreeId,
+        createdByUid: existingMember?.createdByUid || auth.currentUser?.uid || "",
 
         createdAt:
             existingMember?.createdAt ||
@@ -1166,8 +1247,12 @@ async function handleMemberSubmit(event) {
                     ? newMember
                     : member
             );
+            allFamilyMembers = allFamilyMembers.map(member =>
+                String(member.id) === String(memberId) ? newMember : member
+            );
         } else {
             members.push(newMember);
+            allFamilyMembers.push(newMember);
         }
 
         closeMemberForm();
@@ -1253,6 +1338,9 @@ async function deleteMember(memberId) {
                     changed => String(changed.id) === String(item.id)
                 ) || item
             );
+        allFamilyMembers = allFamilyMembers
+            .filter(item => String(item.id) !== String(memberId))
+            .map(item => affectedMembers.find(changed => String(changed.id) === String(item.id)) || item);
 
         renderAll();
 
@@ -1389,7 +1477,7 @@ function updateAdminUI() {
     const admin = isAdmin();
 
     if ($("addMemberButton")) {
-        $("addMemberButton").hidden = !admin;
+        $("addMemberButton").hidden = !canAddToTree(activeTreeId);
     }
 
     const settingsLink = document.querySelector(
@@ -1405,7 +1493,10 @@ function updateAdminUI() {
     );
 
     if (otherLink) {
-        otherLink.hidden = !admin;
+        otherLink.hidden = false;
+    }
+    if ($("treeAdminTag")) {
+        $("treeAdminTag").hidden = !admin;
     }
 
     if ($("permissionPanel")) {
@@ -1865,238 +1956,107 @@ function setupMemoryForm() {
    25. OTHER FAMILY TREES
    ===================================================== */
 
-function getOtherTrees() {
-    return otherTrees;
-}
-
-
-async function saveOtherTrees(items) {
-    if (!isAdmin()) {
-        alert("Chỉ quản trị viên mới được quản lý gia phả khác.");
-        return false;
-    }
-
-    try {
-        for (const tree of items) {
-            await saveDocument("otherTrees", tree);
-        }
-
-        otherTrees = items;
-
-        return true;
-
-    } catch (error) {
-        console.error("Không thể lưu gia phả khác:", error);
-
-        alert(
-            "Không thể lưu gia phả lên Firestore.\n" +
-            (error.message || "")
-        );
-
-        return false;
-    }
-}
-
-
 function renderOtherTrees() {
     const container = $("otherTreeList");
+    const permissionContainer = $("treePermissionManager");
+    if (!container) return;
 
-    if (!container || !isAdmin()) return;
+    const allowedIds = getAllowedTreeIds();
+    const trees = DEFAULT_FAMILY_TREES.map(def => {
+        const stored = familyTrees.find(item => item.id === def.id) || {};
+        return { ...def, ...stored };
+    });
 
-    const trees = getOtherTrees();
+    container.innerHTML = trees.map(tree => {
+        const allowed = canViewTree(tree.id);
+        const selected = activeTreeId === tree.id;
+        return `
+            <article class="other-tree-card">
+                <div class="other-tree-card-heading">
+                    <div><h3>${escapeHTML(tree.name)}</h3><p>${escapeHTML(tree.description || "")}</p></div>
+                    <button type="button" class="primary-button" data-open-family-tree="${tree.id}" ${allowed ? "" : "disabled"}>${allowed ? (selected ? "Đang chọn" : "Mở gia phả") : "Chưa được cấp quyền"}</button>
+                </div>
+            </article>`;
+    }).join("");
 
-    if (!trees.length) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <div class="empty-icon">♧</div>
-                <h3>Chưa có gia phả khác</h3>
-                <p>
-                    Thêm gia phả đầu tiên để quản lý tại đây.
-                </p>
-            </div>
-        `;
-
-        return;
+    if (permissionContainer) {
+        if (!isAdmin()) {
+            permissionContainer.innerHTML = "";
+        } else if (!roleAccounts.length) {
+            permissionContainer.innerHTML = '<p class="muted-note">Chưa có tài khoản thành viên để phân quyền.</p>';
+        } else {
+            permissionContainer.innerHTML = `
+                <h3>Phân quyền tài khoản thành viên</h3>
+                <p>Chọn quyền riêng cho từng tài khoản trong từng gia phả.</p>
+                ${roleAccounts.filter(account => account.role === "member").map(account => {
+                    const view = Array.isArray(account.viewTreeIds) ? account.viewTreeIds : [];
+                    const add = Array.isArray(account.addTreeIds) ? account.addTreeIds : [];
+                    const linked = allFamilyMembers.find(m => String(m.id) === String(account.memberId));
+                    const memberLabel = linked?.fullName || account.username || account.memberId || "Thành viên";
+                    return `<div class="tree-account-permission"><strong>${escapeHTML(memberLabel)} <small>(${escapeHTML(account.username || "")})</small></strong>
+                        ${trees.map(tree => `<div class="tree-permission-row"><span>${escapeHTML(tree.name)}</span>
+                            <label><input type="checkbox" data-role-uid="${escapeHTML(account.id)}" data-tree-permission="view" data-tree-id="${tree.id}" ${view.includes(tree.id) ? "checked" : ""}> Được xem</label>
+                            <label><input type="checkbox" data-role-uid="${escapeHTML(account.id)}" data-tree-permission="add" data-tree-id="${tree.id}" ${add.includes(tree.id) ? "checked" : ""}> Được thêm</label>
+                        </div>`).join("")}
+                    </div>`;
+                }).join("")}`;
+        }
     }
-
-    container.innerHTML = trees.map(tree => `
-        <article class="other-tree-card">
-
-            <div class="other-tree-card-heading">
-
-                <div>
-                    <h3>${escapeHTML(tree.name)}</h3>
-
-                    <p>
-                        ${escapeHTML(tree.description || "Chưa có mô tả")}
-                    </p>
-                </div>
-
-                <button
-                    type="button"
-                    class="delete-member-button"
-                    data-delete-other-tree="${escapeHTML(tree.id)}"
-                >
-                    Xóa
-                </button>
-
-            </div>
-
-            <div class="other-tree-access">
-
-                <strong>Thành viên được phân quyền xem</strong>
-
-                <div class="other-tree-member-options">
-
-                    ${
-                        members.map(member => `
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    data-other-tree="${escapeHTML(tree.id)}"
-                                    data-other-member="${escapeHTML(member.id)}"
-                                    ${
-                                        (tree.allowedMemberIds || [])
-                                            .map(String)
-                                            .includes(String(member.id))
-                                            ? "checked"
-                                            : ""
-                                    }
-                                >
-
-                                ${escapeHTML(member.fullName)}
-                            </label>
-                        `).join("")
-                        ||
-                        '<span class="muted-note">Chưa có thành viên để phân quyền.</span>'
-                    }
-
-                </div>
-
-            </div>
-
-        </article>
-    `).join("");
 }
 
-
 function setupOtherTrees() {
-    const form = $("otherTreeForm");
-
-    if (form) {
-        form.addEventListener("submit", async event => {
-            event.preventDefault();
-
-            if (!isAdmin()) {
-                alert("Chỉ quản trị viên mới được thêm gia phả.");
-                return;
-            }
-
-            const name = $("otherTreeName")?.value.trim() || "";
-
-            if (!name) {
-                alert("Vui lòng nhập tên gia phả.");
-                return;
-            }
-
-            const tree = {
-                id: generateId("other-tree"),
-                name,
-                description: $("otherTreeDescription")?.value.trim() || "",
-                allowedMemberIds: [],
-                createdAt: Date.now()
-            };
-
-            if (await saveOtherTrees([...otherTrees, tree])) {
-                form.reset();
-                renderOtherTrees();
-
-                alert("Đã thêm gia phả mới.");
+    const container = $("otherTreeList");
+    if (container) {
+        container.addEventListener("click", async event => {
+            const button = event.target.closest("[data-open-family-tree]");
+            if (!button) return;
+            const treeId = button.dataset.openFamilyTree;
+            if (!canViewTree(treeId)) return;
+            try {
+                await loadMembersForTree(treeId);
+                showPage("tree");
+            } catch (error) {
+                console.error("Lỗi tải gia phả:", error);
+                alert("Không thể tải dữ liệu gia phả. Hãy kiểm tra quyền Firestore.");
             }
         });
     }
 
-    const container = $("otherTreeList");
-
-    if (!container) return;
-
-    container.addEventListener("change", async event => {
-        const checkbox = event.target.closest(
-            "[data-other-tree][data-other-member]"
-        );
-
-        if (!checkbox || !isAdmin()) return;
-
-        const tree = otherTrees.find(item =>
-            String(item.id) === String(checkbox.dataset.otherTree)
-        );
-
-        if (!tree) return;
-
-        const ids = new Set(
-            (tree.allowedMemberIds || []).map(String)
-        );
-
-        if (checkbox.checked) {
-            ids.add(String(checkbox.dataset.otherMember));
-        } else {
-            ids.delete(String(checkbox.dataset.otherMember));
+    const permissions = $("treePermissionManager");
+    if (permissions) permissions.addEventListener("change", async event => {
+        const input = event.target.closest("[data-role-uid][data-tree-permission][data-tree-id]");
+        if (!input || !isAdmin()) return;
+        const uid = input.dataset.roleUid;
+        const kind = input.dataset.treePermission;
+        const treeId = input.dataset.treeId;
+        const account = roleAccounts.find(item => item.id === uid);
+        if (!account) return;
+        const key = kind === "view" ? "viewTreeIds" : "addTreeIds";
+        const values = new Set(Array.isArray(account[key]) ? account[key] : []);
+        if (input.checked) values.add(treeId); else values.delete(treeId);
+        // Quyền thêm luôn bao hàm quyền xem để thành viên có thể kiểm tra danh sách.
+        if (kind === "add" && input.checked) {
+            const views = new Set(Array.isArray(account.viewTreeIds) ? account.viewTreeIds : []);
+            views.add(treeId);
+            account.viewTreeIds = [...views];
         }
-
-        const updatedTree = {
-            ...tree,
-            allowedMemberIds: [...ids]
-        };
-
+        account[key] = [...values];
+        if (kind === "view" && !input.checked) {
+            account.addTreeIds = (account.addTreeIds || []).filter(id => id !== treeId);
+        }
         try {
-            await saveDocument("otherTrees", updatedTree);
-
-            otherTrees = otherTrees.map(item =>
-                String(item.id) === String(updatedTree.id)
-                    ? updatedTree
-                    : item
-            );
-
-        } catch (error) {
-            console.error("Lỗi cập nhật quyền gia phả:", error);
-
-            alert("Không thể cập nhật quyền truy cập.");
-
-            checkbox.checked = !checkbox.checked;
-        }
-    });
-
-    container.addEventListener("click", async event => {
-        const button = event.target.closest(
-            "[data-delete-other-tree]"
-        );
-
-        if (!button || !isAdmin()) return;
-
-        if (!confirm("Bạn có chắc chắn muốn xóa gia phả này?")) {
-            return;
-        }
-
-        const id = button.dataset.deleteOtherTree;
-
-        try {
-            await deleteDocument("otherTrees", id);
-
-            otherTrees = otherTrees.filter(
-                item => String(item.id) !== String(id)
-            );
-
+            await setDoc(doc(db, "roles", uid), {
+                viewTreeIds: account.viewTreeIds || [],
+                addTreeIds: account.addTreeIds || []
+            }, { merge: true });
             renderOtherTrees();
-
-            alert("Đã xóa gia phả.");
-
         } catch (error) {
-            console.error("Lỗi xóa gia phả:", error);
-            alert("Không thể xóa gia phả trên Firestore.");
+            console.error("Lỗi lưu phân quyền gia phả:", error);
+            alert("Không thể lưu quyền. Hãy cập nhật Firestore Rules trước.");
+            input.checked = !input.checked;
         }
     });
 }
-
 
 /* =====================================================
    26. BACKUP IMPORT
@@ -2400,16 +2360,17 @@ function renderAccountMemberOptions() {
     if (!select) return;
 
     const previousValue = select.value;
+    const accountMembers = isAdmin() ? allFamilyMembers : members;
     select.innerHTML = `
         <option value="">-- Chọn thành viên --</option>
-        ${members.map(member => `
+        ${accountMembers.map(member => `
             <option value="${escapeHTML(String(member.id))}">
                 ${escapeHTML(member.fullName || "Chưa đặt tên")}
             </option>
         `).join("")}
     `;
 
-    if (previousValue && members.some(member => String(member.id) === previousValue)) {
+    if (previousValue && accountMembers.some(member => String(member.id) === previousValue)) {
         select.value = previousValue;
     }
 }
@@ -2447,7 +2408,7 @@ async function handleCreateMemberAccount(event) {
         return;
     }
 
-    const linkedMember = getMember(memberId);
+    const linkedMember = allFamilyMembers.find(member => String(member.id) === String(memberId)) || getMember(memberId);
     if (!linkedMember) {
         if (status) status.textContent = "Không tìm thấy hồ sơ thành viên đã chọn.";
         return;
@@ -2611,42 +2572,36 @@ async function handlePasswordChange(event) {
     const newPassword = $("newAccountPassword")?.value || "";
     const confirmPassword = $("confirmAccountPassword")?.value || "";
     const user = auth.currentUser;
-
     if (!user || !user.email) {
-        if (status) status.textContent = "Không tìm thấy tài khoản đang đăng nhập. Vui lòng đăng nhập lại.";
+        if (status) status.textContent = "Không tìm thấy tài khoản đăng nhập. Vui lòng đăng xuất và đăng nhập lại.";
         return;
     }
-    if (newPassword.length < 6) {
-        if (status) status.textContent = "Mật khẩu mới phải có ít nhất 6 ký tự.";
-        return;
-    }
-    if (newPassword !== confirmPassword) {
-        if (status) status.textContent = "Hai mật khẩu mới không trùng khớp.";
-        return;
-    }
-    if (newPassword === currentPassword) {
-        if (status) status.textContent = "Mật khẩu mới phải khác mật khẩu hiện tại.";
-        return;
-    }
-
+    if (!currentPassword) { if (status) status.textContent = "Vui lòng nhập mật khẩu hiện tại."; return; }
+    if (newPassword.length < 6) { if (status) status.textContent = "Mật khẩu mới phải có ít nhất 6 ký tự."; return; }
+    if (newPassword !== confirmPassword) { if (status) status.textContent = "Hai mật khẩu mới không trùng khớp."; return; }
+    if (newPassword === currentPassword) { if (status) status.textContent = "Mật khẩu mới phải khác mật khẩu hiện tại."; return; }
     if (button) button.disabled = true;
-    if (status) status.textContent = "Đang cập nhật mật khẩu...";
+    if (status) status.textContent = "Đang xác minh mật khẩu hiện tại...";
     try {
-        const credential = EmailAuthProvider.credential(user.email, currentPassword);
-        await reauthenticateWithCredential(user, credential);
-        await updatePassword(user, newPassword);
+        await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, currentPassword));
+        if (status) status.textContent = "Đang cập nhật mật khẩu mới...";
+        await updatePassword(auth.currentUser, newPassword);
         if (status) status.textContent = "Đổi mật khẩu thành công.";
         $("changePasswordForm")?.reset();
         setTimeout(() => closePasswordModal(), 1200);
     } catch (error) {
-        console.error("Password change error:", error);
+        console.error("Password change error:", error.code, error.message);
         const messages = {
             "auth/wrong-password": "Mật khẩu hiện tại không chính xác.",
             "auth/invalid-credential": "Mật khẩu hiện tại không chính xác.",
+            "auth/invalid-login-credentials": "Mật khẩu hiện tại không chính xác.",
             "auth/weak-password": "Mật khẩu mới quá yếu. Hãy dùng ít nhất 6 ký tự.",
-            "auth/requires-recent-login": "Phiên đăng nhập đã cũ. Hãy đăng xuất và đăng nhập lại rồi thử lại."
+            "auth/requires-recent-login": "Phiên đăng nhập đã cũ. Hãy đăng xuất, đăng nhập lại rồi thử đổi mật khẩu.",
+            "auth/network-request-failed": "Mất kết nối mạng. Vui lòng thử lại.",
+            "auth/too-many-requests": "Bạn đã thử quá nhiều lần. Vui lòng đợi rồi thử lại.",
+            "auth/operation-not-allowed": "Firebase chưa bật chức năng Email/Password."
         };
-        if (status) status.textContent = messages[error.code] || "Không thể đổi mật khẩu. Vui lòng thử lại.";
+        if (status) status.textContent = messages[error.code] || `Không thể đổi mật khẩu (${error.code || "unknown"}). Vui lòng thử lại.`;
     } finally {
         if (button) button.disabled = false;
     }
@@ -2774,14 +2729,7 @@ function setupButtons() {
         link.addEventListener("click", closeMobileSidebar);
     });
 
-    $("addMemberButton")?.addEventListener("click", () => {
-        if (!isAdmin()) {
-            alert("Chỉ quản trị viên mới được thêm thành viên.");
-            return;
-        }
-
-        openMemberForm();
-    });
+    $("addMemberButton")?.addEventListener("click", () => openMemberForm());
 
     setupTreeControls();
     setupMemoryForm();
@@ -2890,6 +2838,7 @@ onAuthStateChanged(auth, async user => {
         const roleSnapshot = await getDoc(roleReference);
 
         const roleData = roleSnapshot.exists() ? roleSnapshot.data() : {};
+        currentRoleData = roleData;
         const role = roleData.role === "admin" ? "admin" : "member";
 
         sessionStorage.setItem("kennyLoggedIn", "true");
