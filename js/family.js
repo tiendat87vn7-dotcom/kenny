@@ -54,6 +54,7 @@ let currentRoleData = {};
 let activeTreeId = "tree_pham";
 
 let currentPhoto = "";
+let overviewBannerData = "";
 let firebaseInitialized = false;
 let currentUser = null;
 
@@ -266,6 +267,138 @@ async function loadMembersForTree(treeId) {
     renderAll();
 }
 
+const DEFAULT_OVERVIEW_BANNER = "images/family-illustration.png";
+const MAX_OVERVIEW_IMAGE_DATA_LENGTH = 700000;
+
+function renderOverviewBanner() {
+    const image = $("overviewBannerImage");
+    const adminControls = $("overviewBannerAdmin");
+    const removeButton = $("overviewBannerRemoveButton");
+    if (image) {
+        image.onerror = () => {
+            image.onerror = null;
+            image.src = DEFAULT_OVERVIEW_BANNER;
+        };
+        image.src = overviewBannerData || DEFAULT_OVERVIEW_BANNER;
+    }
+    if (adminControls) adminControls.hidden = !isAdmin();
+    if (removeButton) removeButton.hidden = !overviewBannerData;
+}
+
+async function loadOverviewBanner() {
+    try {
+        const snapshot = await getDoc(doc(db, "siteSettings", "overviewBanner"));
+        overviewBannerData = snapshot.exists() && typeof snapshot.data().imageData === "string"
+            ? snapshot.data().imageData
+            : "";
+    } catch (error) {
+        // Until the matching Firestore rule is published, continue showing the bundled default image.
+        console.warn("Không thể tải ảnh Tổng Quan từ Firestore:", error);
+        overviewBannerData = "";
+    }
+    renderOverviewBanner();
+}
+
+async function compressOverviewImage(file) {
+    if (!file || !file.type.startsWith("image/")) {
+        throw new Error("Vui lòng chọn một tệp hình ảnh hợp lệ.");
+    }
+    if (file.size > 12 * 1024 * 1024) {
+        throw new Error("Ảnh gốc quá lớn (tối đa 12 MB). Vui lòng chọn ảnh nhỏ hơn.");
+    }
+
+    const bitmap = await createImageBitmap(file);
+    try {
+        const canvas = document.createElement("canvas");
+        const maxDimension = 1800;
+        const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+        let width = Math.max(1, Math.round(bitmap.width * scale));
+        let height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Trình duyệt không thể xử lý ảnh này.");
+
+        for (let attempt = 0; attempt < 8; attempt++) {
+            canvas.width = width;
+            canvas.height = height;
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, width, height);
+            context.drawImage(bitmap, 0, 0, width, height);
+
+            const quality = Math.max(0.42, 0.82 - attempt * 0.055);
+            const dataUrl = canvas.toDataURL("image/jpeg", quality);
+            if (dataUrl.length <= MAX_OVERVIEW_IMAGE_DATA_LENGTH) return dataUrl;
+
+            width = Math.max(480, Math.round(width * 0.82));
+            height = Math.max(320, Math.round(height * 0.82));
+        }
+        throw new Error("Không thể nén ảnh đủ nhỏ để lưu. Hãy chọn ảnh khác có dung lượng hoặc kích thước nhỏ hơn.");
+    } finally {
+        bitmap.close?.();
+    }
+}
+
+async function handleOverviewBannerUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!isAdmin()) {
+        alert("Chỉ Admin mới được thay đổi ảnh Tổng Quan.");
+        return;
+    }
+
+    const button = $("overviewBannerUploadButton");
+    const status = $("overviewBannerStatus");
+    if (button) button.disabled = true;
+    if (status) status.textContent = "Đang xử lý và tải ảnh lên...";
+
+    try {
+        const imageData = await compressOverviewImage(file);
+        await setDoc(doc(db, "siteSettings", "overviewBanner"), {
+            imageData,
+            updatedAt: new Date().toISOString(),
+            updatedBy: auth.currentUser?.uid || ""
+        });
+        overviewBannerData = imageData;
+        renderOverviewBanner();
+        if (status) status.textContent = "Đã cập nhật ảnh Tổng Quan.";
+    } catch (error) {
+        console.error("Lỗi cập nhật ảnh Tổng Quan:", error);
+        const message = error.code === "permission-denied"
+            ? "Firestore chưa cho phép Admin lưu ảnh. Hãy cập nhật Rules trong file firestore.rules."
+            : (error.message || "Không thể cập nhật ảnh.");
+        if (status) status.textContent = message;
+        alert(message);
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+async function handleOverviewBannerReset() {
+    if (!isAdmin() || !overviewBannerData) return;
+    const confirmed = confirm("Khôi phục ảnh mặc định? Ảnh Admin đã tải lên sẽ bị xóa.");
+    if (!confirmed) return;
+
+    const button = $("overviewBannerRemoveButton");
+    const status = $("overviewBannerStatus");
+    if (button) button.disabled = true;
+    if (status) status.textContent = "Đang khôi phục ảnh mặc định...";
+    try {
+        await deleteDoc(doc(db, "siteSettings", "overviewBanner"));
+        overviewBannerData = "";
+        renderOverviewBanner();
+        if (status) status.textContent = "Đã khôi phục ảnh mặc định.";
+    } catch (error) {
+        console.error("Lỗi khôi phục ảnh Tổng Quan:", error);
+        const message = error.code === "permission-denied"
+            ? "Firestore chưa cho phép Admin xóa ảnh. Hãy cập nhật Rules trong file firestore.rules."
+            : (error.message || "Không thể khôi phục ảnh mặc định.");
+        if (status) status.textContent = message;
+        alert(message);
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
 async function loadFirestoreData() {
     // Gia phả cố định, không cho tạo/xóa thêm để luôn chỉ có đúng hai gia phả.
     if (isAdmin()) {
@@ -314,6 +447,7 @@ async function loadFirestoreData() {
     // Legacy collection is intentionally left untouched for backward compatibility.
     otherTrees = await loadCollection("otherTrees");
     applyActiveTreeLabels();
+    await loadOverviewBanner();
 }
 
 function readLocalArray(key) {
@@ -2528,7 +2662,11 @@ function renderTopbarProfile(roleData = {}) {
     const roleElement = $("topbarProfileRole");
     const avatarElement = $("topbarAvatar");
     const admin = isAdmin();
-    const member = getMember(currentMemberId());
+    // allFamilyMembers bao gồm các thành viên đã tải từ gia phả được cấp quyền;
+    // dùng danh sách này để tìm đúng hồ sơ liên kết với tài khoản đang đăng nhập.
+    const memberId = currentMemberId();
+    const member = allFamilyMembers.find(item => String(item.id) === String(memberId))
+        || getMember(memberId);
 
     if (nameElement) {
         nameElement.textContent = admin
@@ -2699,6 +2837,9 @@ function setupButtons() {
         if (event.target === $("passwordModal")) closePasswordModal();
     });
     $("changePasswordForm")?.addEventListener("submit", handlePasswordChange);
+    $("overviewBannerUploadButton")?.addEventListener("click", () => $("overviewBannerInput")?.click());
+    $("overviewBannerInput")?.addEventListener("change", handleOverviewBannerUpload);
+    $("overviewBannerRemoveButton")?.addEventListener("click", handleOverviewBannerReset);
 
     $("memberAccountForm")?.addEventListener("submit", handleCreateMemberAccount);
     $("adminUsernameForm")?.addEventListener("submit", handleAdminUsernameUpdate);
@@ -2856,6 +2997,10 @@ onAuthStateChanged(auth, async user => {
 
         // Tải dữ liệu từ Firestore.
         await loadFirestoreData();
+
+        // Cập nhật lại tên và ảnh đại diện sau khi hồ sơ thành viên đã được tải.
+        // Lần render trước khi tải dữ liệu chỉ có thể hiển thị tên mặc định.
+        renderTopbarProfile(roleData);
 
         // Khởi tạo các chức năng giao diện.
         setupNavigation();

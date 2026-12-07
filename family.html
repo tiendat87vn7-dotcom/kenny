@@ -167,20 +167,23 @@
         <!-- DASHBOARD -->
         <section id="overview" class="page-section">
 
-            <div class="welcome-panel">
-                <div class="welcome-content">
-                    <span class="welcome-tag">FAMILY MANAGEMENT SYSTEM</span>
-                    <h2>Your family story,<br>all in one place.</h2>
-                    <p>Manage your family records and keep every generation connected.</p>
-                    <a class="welcome-button" href="#members" data-section="members">
-                        <span>♙</span> Manage Family Members
-                    </a>
-                </div>
-                <div class="welcome-art" aria-hidden="true">
-                    <div class="art-circle circle-one"></div>
-                    <div class="art-circle circle-two"></div>
-                    <div class="art-tree">♧</div>
-                    <div class="art-label">OUR FAMILY<br><b>OUR HERITAGE</b></div>
+            <div class="welcome-panel overview-banner" id="overviewBannerPanel">
+                <img
+                    id="overviewBannerImage"
+                    class="overview-banner-image"
+                    src="images/family-illustration.png"
+                    alt="Ảnh gia đình"
+                >
+                <div class="overview-banner-shade" aria-hidden="true"></div>
+                <div class="overview-banner-admin" id="overviewBannerAdmin" hidden>
+                    <button type="button" class="overview-banner-button" id="overviewBannerUploadButton">
+                        <span aria-hidden="true">▧</span> Thay ảnh
+                    </button>
+                    <button type="button" class="overview-banner-button secondary" id="overviewBannerRemoveButton" hidden>
+                        Khôi phục ảnh mặc định
+                    </button>
+                    <input type="file" id="overviewBannerInput" accept="image/*" hidden>
+                    <span id="overviewBannerStatus" role="status" aria-live="polite"></span>
                 </div>
             </div>
 
