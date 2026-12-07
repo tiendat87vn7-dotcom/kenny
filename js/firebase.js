@@ -9,7 +9,10 @@ import {
     setPersistence,
     browserLocalPersistence,
     createUserWithEmailAndPassword,
-    deleteUser
+    deleteUser,
+    EmailAuthProvider,
+    reauthenticateWithCredential,
+    updateEmail
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
 import {
@@ -53,6 +56,9 @@ export {
     browserLocalPersistence,
     createUserWithEmailAndPassword,
     deleteUser,
+    EmailAuthProvider,
+    reauthenticateWithCredential,
+    updateEmail,
     doc,
     getDoc,
     collection,

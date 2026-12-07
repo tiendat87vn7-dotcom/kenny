@@ -16,6 +16,9 @@ import {
     accountCreatorAuth,
     createUserWithEmailAndPassword,
     deleteUser,
+    EmailAuthProvider,
+    reauthenticateWithCredential,
+    updateEmail,
     onAuthStateChanged,
     doc,
     getDoc,
@@ -1412,6 +1415,10 @@ function updateAdminUI() {
         $("memberAccountPanel").hidden = !admin;
     }
 
+    if ($("adminUsernamePanel")) {
+        $("adminUsernamePanel").hidden = !admin;
+    }
+
     if ($("backupImportPanel")) {
         $("backupImportPanel").hidden = !admin;
     }
@@ -2407,6 +2414,15 @@ function renderAccountMemberOptions() {
 }
 
 
+function usernameToSyntheticEmail(username) {
+    const normalized = String(username || "").trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,30}$/.test(normalized)) {
+        throw new Error("Tên đăng nhập phải có 3–30 ký tự: chữ cái không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.");
+    }
+    return `${normalized}@login.kenny.invalid`;
+}
+
+
 async function handleCreateMemberAccount(event) {
     event.preventDefault();
 
@@ -2415,7 +2431,7 @@ async function handleCreateMemberAccount(event) {
         return;
     }
 
-    const email = $("accountEmail")?.value.trim().toLowerCase() || "";
+    const username = $("accountUsername")?.value.trim().toLowerCase() || "";
     const password = $("accountPassword")?.value || "";
     const memberId = $("accountMemberId")?.value || "";
     const status = $("accountCreateStatus");
@@ -2425,12 +2441,6 @@ async function handleCreateMemberAccount(event) {
         if (status) status.textContent = "Vui lòng chọn thành viên cần liên kết.";
         return;
     }
-
-    if (!email) {
-        if (status) status.textContent = "Vui lòng nhập email.";
-        return;
-    }
-
     if (password.length < 6) {
         if (status) status.textContent = "Mật khẩu phải có ít nhất 6 ký tự.";
         return;
@@ -2442,92 +2452,111 @@ async function handleCreateMemberAccount(event) {
         return;
     }
 
+    let syntheticEmail;
+    try {
+        syntheticEmail = usernameToSyntheticEmail(username);
+    } catch (error) {
+        if (status) status.textContent = error.message;
+        return;
+    }
+
     if (status) status.textContent = "Đang tạo tài khoản...";
     if (submitButton) submitButton.disabled = true;
-
     let createdUser = null;
 
     try {
-        // Auth phụ tạo tài khoản mới, không thay đổi phiên đăng nhập của Admin.
         const credential = await createUserWithEmailAndPassword(
-            accountCreatorAuth,
-            email,
-            password
+            accountCreatorAuth, syntheticEmail, password
         );
-
         createdUser = credential.user;
 
-        // Hồ sơ này liên kết UID đăng nhập với hồ sơ thành viên trong gia phả.
-        await setDoc(
-            doc(db, "roles", createdUser.uid),
-            {
-                role: "member",
-                memberId: String(memberId),
-                email,
-                createdAt: new Date().toISOString()
-            }
-        );
+        await setDoc(doc(db, "roles", createdUser.uid), {
+            role: "member",
+            memberId: String(memberId),
+            username,
+            createdAt: new Date().toISOString()
+        });
 
         await signOut(accountCreatorAuth);
-
-        if (status) {
-            status.textContent =
-                `Đã tạo tài khoản cho ${linkedMember.fullName || "thành viên"} (${email}).`;
-        }
-
+        if (status) status.textContent = `Đã tạo tài khoản cho ${linkedMember.fullName || "thành viên"}. Tên đăng nhập: ${username}`;
         $("memberAccountForm")?.reset();
         renderAccountMemberOptions();
-
     } catch (error) {
         console.error("Create member account error:", error);
-
-        // Nếu không tạo được hồ sơ role trên Firestore, xóa Auth account
-        // vừa tạo để tránh tài khoản đăng nhập nhưng chưa được liên kết.
         if (createdUser) {
-            try {
-                await deleteDoc(doc(db, "roles", createdUser.uid));
-            } catch (roleCleanupError) {
-                console.error("Không thể xóa hồ sơ role chưa hoàn tất:", roleCleanupError);
-            }
-
-            try {
-                await deleteUser(createdUser);
-            } catch (cleanupError) {
-                console.error("Không thể hoàn tác tài khoản vừa tạo:", cleanupError);
-            }
+            try { await deleteDoc(doc(db, "roles", createdUser.uid)); } catch (cleanupError) { console.error(cleanupError); }
+            try { await deleteUser(createdUser); } catch (cleanupError) { console.error(cleanupError); }
         }
-
-        try {
-            await signOut(accountCreatorAuth);
-        } catch (signOutError) {
-            console.error("Không thể đóng phiên tạo tài khoản:", signOutError);
-        }
-
+        try { await signOut(accountCreatorAuth); } catch (signOutError) { console.error(signOutError); }
         const messages = {
-            "auth/email-already-in-use": "Email này đã được sử dụng.",
-            "auth/invalid-email": "Địa chỉ email không hợp lệ.",
+            "auth/email-already-in-use": "Tên đăng nhập này đã được sử dụng. Hãy chọn tên khác.",
             "auth/weak-password": "Mật khẩu quá yếu. Hãy dùng ít nhất 6 ký tự.",
             "auth/operation-not-allowed": "Firebase Authentication chưa bật phương thức Email/Password.",
-            "permission-denied": "Firestore không cho phép tạo hồ sơ tài khoản trong collection roles. Cần kiểm tra Security Rules."
+            "permission-denied": "Firestore không cho phép tạo hồ sơ trong collection roles. Cần kiểm tra Security Rules."
         };
-
-        if (status) {
-            status.textContent =
-                messages[error.code] ||
-                error.message ||
-                "Không thể tạo tài khoản. Vui lòng thử lại.";
-        }
+        if (status) status.textContent = messages[error.code] || error.message || "Không thể tạo tài khoản. Vui lòng thử lại.";
     } finally {
         if (submitButton) submitButton.disabled = false;
     }
 }
 
 
+async function handleAdminUsernameUpdate(event) {
+    event.preventDefault();
+    const status = $("adminUsernameStatus");
+    const button = $("saveAdminUsernameButton");
+    const username = $("adminUsername")?.value.trim().toLowerCase() || "";
+    const password = $("adminCurrentPassword")?.value || "";
+    const user = auth.currentUser;
+
+    if (!isAdmin() || !user || !user.email) {
+        if (status) status.textContent = "Không tìm thấy phiên Admin hợp lệ. Hãy đăng nhập lại bằng tài khoản Admin hiện tại.";
+        return;
+    }
+
+    let newSyntheticEmail;
+    try {
+        newSyntheticEmail = usernameToSyntheticEmail(username);
+    } catch (error) {
+        if (status) status.textContent = error.message;
+        return;
+    }
+
+    if (!password) {
+        if (status) status.textContent = "Vui lòng nhập mật khẩu hiện tại.";
+        return;
+    }
+    if (button) button.disabled = true;
+    if (status) status.textContent = "Đang xác minh và cập nhật...";
+
+    try {
+        const credential = EmailAuthProvider.credential(user.email, password);
+        await reauthenticateWithCredential(user, credential);
+        await updateEmail(user, newSyntheticEmail);
+        await setDoc(doc(db, "roles", user.uid), {
+            role: "admin",
+            username
+        }, { merge: true });
+        if (status) status.textContent = `Đã chuyển tài khoản Admin sang tên đăng nhập: ${username}. UID và dữ liệu được giữ nguyên.`;
+        $("adminCurrentPassword").value = "";
+        $("adminUsernameForm")?.reset();
+    } catch (error) {
+        console.error("Admin username update error:", error);
+        const messages = {
+            "auth/wrong-password": "Mật khẩu hiện tại không chính xác.",
+            "auth/invalid-credential": "Mật khẩu hiện tại không chính xác hoặc phiên đăng nhập cần làm mới.",
+            "auth/email-already-in-use": "Tên đăng nhập này đã được sử dụng. Hãy chọn tên khác.",
+            "permission-denied": "Firestore không cho phép cập nhật roles. Cần kiểm tra Security Rules."
+        };
+        if (status) status.textContent = messages[error.code] || error.message || "Không thể cập nhật tên đăng nhập.";
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
 function setupButtons() {
-    $("memberAccountForm")?.addEventListener(
-        "submit",
-        handleCreateMemberAccount
-    );
+    $("memberAccountForm")?.addEventListener("submit", handleCreateMemberAccount);
+    $("adminUsernameForm")?.addEventListener("submit", handleAdminUsernameUpdate);
 
     renderAccountMemberOptions();
 
