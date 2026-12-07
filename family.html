@@ -187,12 +187,15 @@
                 </div>
             </div>
 
-            <div class="section-title-row">
+            <div class="section-title-row overview-section-heading">
                 <div>
                     <h2>Overview</h2>
-                    <p>Key information about your family.</p>
+                    <p id="overviewTreeDescription">Thông tin riêng của gia phả đang chọn.</p>
                 </div>
-                <span class="updated-label"><span class="status-dot"></span> Live data</span>
+                <div class="overview-tree-picker-wrap">
+                    <label for="overviewTreeSelect">Gia phả đang xem</label>
+                    <select id="overviewTreeSelect" aria-label="Chọn gia phả để xem tổng quan"></select>
+                </div>
             </div>
 
             <div class="stats">
@@ -282,13 +285,6 @@
 
         <!-- FAMILY TREE -->
         <section id="tree" class="page-section hidden">
-            <div class="page-toolbar">
-                <div>
-                    <h2>Family Tree</h2>
-                    <p>Explore your family history across generations.</p>
-                </div>
-            </div>
-
             <div class="panel tree-panel" id="treePanel">
                 <div class="tree-view-tools">
                     <div class="tree-motto">Uống nước nhớ nguồn</div>

@@ -2093,3 +2093,40 @@ a {
     .overview-banner-admin { right: 9px; bottom: 9px; gap: 6px; padding: 6px; }
     .overview-banner-button { min-height: 31px; padding: 0 9px; font-size: 10px; }
 }
+
+
+/* Overview: choose one authorized family tree; never combine tree statistics. */
+.overview-section-heading {
+    gap: 16px;
+    flex-wrap: wrap;
+}
+.overview-tree-picker-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border: 1px solid var(--border, #e5eaf0);
+    border-radius: 10px;
+    background: #fff;
+}
+.overview-tree-picker-wrap label {
+    color: var(--text-light, #77899a);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+.overview-tree-picker-wrap select {
+    max-width: 230px;
+    min-width: 150px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--navy, #172f55);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+}
+.overview-tree-picker-wrap select:disabled {
+    opacity: 1;
+    cursor: default;
+}

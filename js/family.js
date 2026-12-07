@@ -243,10 +243,22 @@ function applyActiveTreeLabels() {
     pageTitles.tree.subtitle = `Sơ đồ các thế hệ trong ${selectedTree.name}`;
     pageTitles.members.title = `Thành viên — ${selectedTree.name}`;
     pageTitles.members.subtitle = `Danh sách thành viên thuộc ${selectedTree.name}`;
-    const treeHeading = document.querySelector('#tree .page-toolbar h2');
-    const treeSubheading = document.querySelector('#tree .page-toolbar p');
-    if (treeHeading) treeHeading.textContent = selectedTree.name;
-    if (treeSubheading) treeSubheading.textContent = pageTitles.tree.subtitle;
+    const overviewDescription = $("overviewTreeDescription");
+    if (overviewDescription) overviewDescription.textContent = `Số liệu chỉ thuộc ${selectedTree.name}; không gộp với gia phả còn lại.`;
+    renderOverviewTreeSelector();
+}
+
+function renderOverviewTreeSelector() {
+    const select = $("overviewTreeSelect");
+    if (!select) return;
+    const visibleTrees = DEFAULT_FAMILY_TREES
+        .filter(tree => canViewTree(tree.id))
+        .map(tree => familyTrees.find(item => item.id === tree.id) || tree);
+    select.innerHTML = visibleTrees.map(tree =>
+        `<option value="${escapeHTML(tree.id)}" ${tree.id === activeTreeId ? "selected" : ""}>${escapeHTML(tree.name)}</option>`
+    ).join("");
+    select.disabled = visibleTrees.length <= 1;
+    select.hidden = visibleTrees.length === 0;
 }
 
 async function loadMembersForTree(treeId) {
@@ -261,7 +273,8 @@ async function loadMembersForTree(treeId) {
         where("treeId", "==", String(treeId))
     ));
     members = snapshot.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => item.fullName);
-    if (!isAdmin()) allFamilyMembers = members.slice();
+    // Giữ hồ sơ thành viên gắn với tài khoản từ lần tải đầu tiên để tên trên topbar
+    // không biến mất khi chuyển sang một gia phả khác được cấp quyền.
     activeTreeId = String(treeId);
     applyActiveTreeLabels();
     renderAll();
@@ -1104,6 +1117,7 @@ function renderMemberList(searchText = "") {
    ===================================================== */
 
 function renderAll() {
+    renderOverviewTreeSelector();
     renderStatistics();
     renderRelationshipOptions();
     renderFamilyTree();
@@ -1170,6 +1184,21 @@ function showPage(pageName) {
 
 
 function setupNavigation() {
+    const overviewTreeSelect = $("overviewTreeSelect");
+    overviewTreeSelect?.addEventListener("change", async () => {
+        const treeId = overviewTreeSelect.value;
+        if (!treeId || !canViewTree(treeId)) return;
+        try {
+            await loadMembersForTree(treeId);
+            // Dashboard luôn hiển thị dữ liệu của đúng một gia phả đang chọn.
+            if (window.location.hash !== "#overview") showPage("overview");
+        } catch (error) {
+            console.error("Không thể chuyển gia phả trên Tổng Quan:", error);
+            alert("Không thể tải dữ liệu gia phả được chọn. Vui lòng kiểm tra quyền truy cập.");
+            renderOverviewTreeSelector();
+        }
+    });
+
     document.querySelectorAll("[data-section]").forEach(link => {
         link.addEventListener("click", event => {
             event.preventDefault();
