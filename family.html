@@ -119,16 +119,50 @@
 
                 <div class="topbar-divider"></div>
 
-                <div class="admin-profile">
-                    <div class="admin-avatar">A</div>
-                    <div class="admin-details">
-                        <strong>Administrator</strong>
-                        <span>Family Owner</span>
+                <div class="profile-menu-wrap">
+                    <button class="admin-profile" id="profileMenuButton" type="button" aria-expanded="false" aria-haspopup="true">
+                        <span class="admin-avatar" id="topbarAvatar">A</span>
+                        <span class="admin-details">
+                            <strong id="topbarProfileName">Administrator</strong>
+                            <span id="topbarProfileRole">Family Owner</span>
+                        </span>
+                        <span class="profile-chevron">⌄</span>
+                    </button>
+                    <div class="profile-dropdown" id="profileDropdown" hidden>
+                        <button type="button" id="changeAvatarButton">Đổi ảnh đại diện</button>
+                        <button type="button" id="changePasswordButton">Đổi mật khẩu</button>
                     </div>
-                    <span class="profile-chevron">⌄</span>
+                    <input type="file" id="profileAvatarInput" accept="image/*" hidden>
                 </div>
             </div>
         </header>
+
+        <div class="profile-modal-backdrop" id="passwordModal" hidden>
+            <section class="profile-modal" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
+                <button type="button" class="profile-modal-close" id="closePasswordModal" aria-label="Đóng">×</button>
+                <h2 id="passwordModalTitle">Thay đổi mật khẩu</h2>
+                <p>Nhập mật khẩu hiện tại và mật khẩu mới của bạn.</p>
+                <form id="changePasswordForm">
+                    <div class="form-group">
+                        <label for="currentAccountPassword">Mật khẩu hiện tại</label>
+                        <input type="password" id="currentAccountPassword" autocomplete="current-password" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="newAccountPassword">Mật khẩu mới</label>
+                        <input type="password" id="newAccountPassword" autocomplete="new-password" minlength="6" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="confirmAccountPassword">Xác nhận mật khẩu mới</label>
+                        <input type="password" id="confirmAccountPassword" autocomplete="new-password" minlength="6" required>
+                    </div>
+                    <div class="profile-modal-actions">
+                        <button type="button" class="secondary-button" id="cancelPasswordChange">Hủy</button>
+                        <button type="submit" class="primary-button" id="savePasswordButton">Lưu mật khẩu</button>
+                    </div>
+                    <p class="account-create-status" id="passwordChangeStatus" role="status" aria-live="polite"></p>
+                </form>
+            </section>
+        </div>
 
         <!-- DASHBOARD -->
         <section id="overview" class="page-section">

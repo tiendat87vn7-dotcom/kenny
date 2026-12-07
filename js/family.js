@@ -19,6 +19,7 @@ import {
     EmailAuthProvider,
     reauthenticateWithCredential,
     updateEmail,
+    updatePassword,
     onAuthStateChanged,
     doc,
     getDoc,
@@ -2554,7 +2555,196 @@ async function handleAdminUsernameUpdate(event) {
     }
 }
 
+function closeProfileDropdown() {
+    const dropdown = $("profileDropdown");
+    const trigger = $("profileMenuButton");
+    if (dropdown) dropdown.hidden = true;
+    trigger?.setAttribute("aria-expanded", "false");
+}
+
+function renderTopbarProfile(roleData = {}) {
+    const nameElement = $("topbarProfileName");
+    const roleElement = $("topbarProfileRole");
+    const avatarElement = $("topbarAvatar");
+    const admin = isAdmin();
+    const member = getMember(currentMemberId());
+
+    if (nameElement) {
+        nameElement.textContent = admin
+            ? "Quản trị viên"
+            : (member?.fullName || "Thành viên");
+    }
+    if (roleElement) roleElement.textContent = admin ? "Quản trị viên" : "Thành viên";
+
+    if (avatarElement) {
+        const avatar = roleData.avatar || "";
+        if (avatar) {
+            avatarElement.innerHTML = `<img src="${escapeHTML(avatar)}" alt="Ảnh đại diện">`;
+            avatarElement.classList.add("has-profile-image");
+        } else {
+            avatarElement.textContent = getInitials(admin ? "Quản trị viên" : (member?.fullName || "Thành viên"));
+            avatarElement.classList.remove("has-profile-image");
+        }
+    }
+}
+
+function openPasswordModal() {
+    const modal = $("passwordModal");
+    if (!modal) return;
+    modal.hidden = false;
+    closeProfileDropdown();
+    $("currentAccountPassword")?.focus();
+}
+
+function closePasswordModal() {
+    const modal = $("passwordModal");
+    if (modal) modal.hidden = true;
+    $("changePasswordForm")?.reset();
+    if ($("passwordChangeStatus")) $("passwordChangeStatus").textContent = "";
+}
+
+async function handlePasswordChange(event) {
+    event.preventDefault();
+    const status = $("passwordChangeStatus");
+    const button = $("savePasswordButton");
+    const currentPassword = $("currentAccountPassword")?.value || "";
+    const newPassword = $("newAccountPassword")?.value || "";
+    const confirmPassword = $("confirmAccountPassword")?.value || "";
+    const user = auth.currentUser;
+
+    if (!user || !user.email) {
+        if (status) status.textContent = "Không tìm thấy tài khoản đang đăng nhập. Vui lòng đăng nhập lại.";
+        return;
+    }
+    if (newPassword.length < 6) {
+        if (status) status.textContent = "Mật khẩu mới phải có ít nhất 6 ký tự.";
+        return;
+    }
+    if (newPassword !== confirmPassword) {
+        if (status) status.textContent = "Hai mật khẩu mới không trùng khớp.";
+        return;
+    }
+    if (newPassword === currentPassword) {
+        if (status) status.textContent = "Mật khẩu mới phải khác mật khẩu hiện tại.";
+        return;
+    }
+
+    if (button) button.disabled = true;
+    if (status) status.textContent = "Đang cập nhật mật khẩu...";
+    try {
+        const credential = EmailAuthProvider.credential(user.email, currentPassword);
+        await reauthenticateWithCredential(user, credential);
+        await updatePassword(user, newPassword);
+        if (status) status.textContent = "Đổi mật khẩu thành công.";
+        $("changePasswordForm")?.reset();
+        setTimeout(() => closePasswordModal(), 1200);
+    } catch (error) {
+        console.error("Password change error:", error);
+        const messages = {
+            "auth/wrong-password": "Mật khẩu hiện tại không chính xác.",
+            "auth/invalid-credential": "Mật khẩu hiện tại không chính xác.",
+            "auth/weak-password": "Mật khẩu mới quá yếu. Hãy dùng ít nhất 6 ký tự.",
+            "auth/requires-recent-login": "Phiên đăng nhập đã cũ. Hãy đăng xuất và đăng nhập lại rồi thử lại."
+        };
+        if (status) status.textContent = messages[error.code] || "Không thể đổi mật khẩu. Vui lòng thử lại.";
+    } finally {
+        if (button) button.disabled = false;
+    }
+}
+
+function readAndResizeAvatar(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Không thể đọc ảnh đã chọn."));
+        reader.onload = () => {
+            const image = new Image();
+            image.onerror = () => reject(new Error("Tệp ảnh không hợp lệ."));
+            image.onload = () => {
+                const canvas = document.createElement("canvas");
+                const maxSide = 256;
+                const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+                canvas.width = Math.max(1, Math.round(image.width * scale));
+                canvas.height = Math.max(1, Math.round(image.height * scale));
+                const context = canvas.getContext("2d");
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                let quality = 0.78;
+                let result = canvas.toDataURL("image/jpeg", quality);
+                while (result.length > 150000 && quality > 0.35) {
+                    quality -= 0.08;
+                    result = canvas.toDataURL("image/jpeg", quality);
+                }
+                if (result.length > 170000) {
+                    reject(new Error("Ảnh quá lớn sau khi nén. Vui lòng chọn ảnh khác."));
+                    return;
+                }
+                resolve(result);
+            };
+            image.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+async function handleProfileAvatarChange(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+        alert("Vui lòng chọn một tệp hình ảnh.");
+        return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+        alert("Ảnh gốc phải nhỏ hơn 5 MB.");
+        return;
+    }
+    const user = auth.currentUser;
+    if (!user) {
+        alert("Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.");
+        return;
+    }
+
+    try {
+        const avatar = await readAndResizeAvatar(file);
+        await setDoc(doc(db, "roles", user.uid), { avatar }, { merge: true });
+        const avatarElement = $("topbarAvatar");
+        if (avatarElement) {
+            avatarElement.innerHTML = `<img src="${escapeHTML(avatar)}" alt="Ảnh đại diện">`;
+            avatarElement.classList.add("has-profile-image");
+        }
+        alert("Đã cập nhật ảnh đại diện.");
+    } catch (error) {
+        console.error("Avatar update error:", error);
+        alert(error.code === "permission-denied"
+            ? "Firestore chưa cho phép cập nhật ảnh đại diện. Hãy cập nhật Security Rules mới."
+            : (error.message || "Không thể cập nhật ảnh đại diện."));
+    }
+}
+
+
 function setupButtons() {
+    const profileButton = $("profileMenuButton");
+    const profileDropdown = $("profileDropdown");
+    profileButton?.addEventListener("click", () => {
+        const open = profileDropdown?.hidden;
+        if (profileDropdown) profileDropdown.hidden = !open;
+        profileButton.setAttribute("aria-expanded", String(Boolean(open)));
+    });
+    document.addEventListener("click", event => {
+        if (!event.target.closest(".profile-menu-wrap")) closeProfileDropdown();
+    });
+    $("changeAvatarButton")?.addEventListener("click", () => {
+        closeProfileDropdown();
+        $("profileAvatarInput")?.click();
+    });
+    $("profileAvatarInput")?.addEventListener("change", handleProfileAvatarChange);
+    $("changePasswordButton")?.addEventListener("click", openPasswordModal);
+    $("closePasswordModal")?.addEventListener("click", closePasswordModal);
+    $("cancelPasswordChange")?.addEventListener("click", closePasswordModal);
+    $("passwordModal")?.addEventListener("click", event => {
+        if (event.target === $("passwordModal")) closePasswordModal();
+    });
+    $("changePasswordForm")?.addEventListener("submit", handlePasswordChange);
+
     $("memberAccountForm")?.addEventListener("submit", handleCreateMemberAccount);
     $("adminUsernameForm")?.addEventListener("submit", handleAdminUsernameUpdate);
 
@@ -2699,20 +2889,17 @@ onAuthStateChanged(auth, async user => {
 
         const roleSnapshot = await getDoc(roleReference);
 
-        const role = (
-            roleSnapshot.exists() &&
-            roleSnapshot.data().role === "admin"
-        )
-            ? "admin"
-            : "member";
+        const roleData = roleSnapshot.exists() ? roleSnapshot.data() : {};
+        const role = roleData.role === "admin" ? "admin" : "member";
 
         sessionStorage.setItem("kennyLoggedIn", "true");
         sessionStorage.setItem("kennyUserId", user.uid);
         sessionStorage.setItem("kennyUserRole", role);
         sessionStorage.setItem(
             "kennyCurrentMemberId",
-            role === "member" ? (roleSnapshot.data()?.memberId || "") : ""
+            role === "member" ? (roleData.memberId || "") : ""
         );
+        renderTopbarProfile(roleData);
 
         if (firebaseInitialized) return;
 

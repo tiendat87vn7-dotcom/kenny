@@ -12,7 +12,8 @@ import {
     deleteUser,
     EmailAuthProvider,
     reauthenticateWithCredential,
-    updateEmail
+    updateEmail,
+    updatePassword
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
 import {
@@ -59,6 +60,7 @@ export {
     EmailAuthProvider,
     reauthenticateWithCredential,
     updateEmail,
+    updatePassword,
     doc,
     getDoc,
     collection,
