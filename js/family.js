@@ -243,8 +243,6 @@ function applyActiveTreeLabels() {
     pageTitles.tree.subtitle = `Sơ đồ các thế hệ trong ${selectedTree.name}`;
     pageTitles.members.title = `Thành viên — ${selectedTree.name}`;
     pageTitles.members.subtitle = `Danh sách thành viên thuộc ${selectedTree.name}`;
-    const overviewDescription = $("overviewTreeDescription");
-    if (overviewDescription) overviewDescription.textContent = `Số liệu chỉ thuộc ${selectedTree.name}; không gộp với gia phả còn lại.`;
     renderOverviewTreeSelector();
 }
 
