@@ -584,3 +584,56 @@ body {
         font-size: 16px;
     }
 }
+
+
+/* Password visibility toggle */
+.input-wrapper input#password {
+    padding-right: 52px;
+}
+
+.password-toggle {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    transform: translateY(-50%);
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #718096;
+    cursor: pointer;
+    z-index: 2;
+}
+
+.password-toggle:hover {
+    background: #edf3fa;
+    color: var(--navy);
+}
+
+.password-toggle:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 2px;
+}
+
+.password-toggle .eye-icon {
+    width: 19px !important;
+    height: 19px !important;
+    min-width: 19px !important;
+    min-height: 19px !important;
+    max-width: 19px !important;
+    max-height: 19px !important;
+}
+
+.password-toggle .eye-closed,
+.password-toggle[aria-pressed="true"] .eye-open {
+    display: none !important;
+}
+
+.password-toggle[aria-pressed="true"] .eye-closed {
+    display: block !important;
+}

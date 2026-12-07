@@ -10,6 +10,26 @@ import {
 
 const loginForm = document.getElementById("loginForm");
 
+// Cho phép mọi tài khoản hiện/ẩn mật khẩu ngay trên trang đăng nhập.
+const loginPasswordInput = document.getElementById("password");
+const toggleLoginPassword = document.getElementById("toggleLoginPassword");
+
+if (loginPasswordInput && toggleLoginPassword) {
+    toggleLoginPassword.addEventListener("click", () => {
+        const shouldShow = loginPasswordInput.type === "password";
+        loginPasswordInput.type = shouldShow ? "text" : "password";
+        toggleLoginPassword.setAttribute("aria-pressed", String(shouldShow));
+        toggleLoginPassword.setAttribute(
+            "aria-label",
+            shouldShow ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+        );
+        toggleLoginPassword.setAttribute(
+            "title",
+            shouldShow ? "Ẩn mật khẩu" : "Hiện mật khẩu"
+        );
+    });
+}
+
 loginForm.addEventListener("submit", async function (event) {
     event.preventDefault();
 
