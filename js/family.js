@@ -13,6 +13,9 @@
 import {
     auth,
     db,
+    accountCreatorAuth,
+    createUserWithEmailAndPassword,
+    deleteUser,
     onAuthStateChanged,
     doc,
     getDoc,
@@ -1405,6 +1408,10 @@ function updateAdminUI() {
         $("permissionPanel").hidden = !admin;
     }
 
+    if ($("memberAccountPanel")) {
+        $("memberAccountPanel").hidden = !admin;
+    }
+
     if ($("backupImportPanel")) {
         $("backupImportPanel").hidden = !admin;
     }
@@ -2380,7 +2387,174 @@ async function importBackupData() {
    27. BUTTON EVENTS
    ===================================================== */
 
+function renderAccountMemberOptions() {
+    const select = $("accountMemberId");
+    if (!select) return;
+
+    const previousValue = select.value;
+    select.innerHTML = `
+        <option value="">-- Chọn thành viên --</option>
+        ${members.map(member => `
+            <option value="${escapeHTML(String(member.id))}">
+                ${escapeHTML(member.fullName || "Chưa đặt tên")}
+            </option>
+        `).join("")}
+    `;
+
+    if (previousValue && members.some(member => String(member.id) === previousValue)) {
+        select.value = previousValue;
+    }
+}
+
+
+async function handleCreateMemberAccount(event) {
+    event.preventDefault();
+
+    if (!isAdmin()) {
+        alert("Chỉ quản trị viên mới được tạo tài khoản.");
+        return;
+    }
+
+    const email = $("accountEmail")?.value.trim().toLowerCase() || "";
+    const password = $("accountPassword")?.value || "";
+    const memberId = $("accountMemberId")?.value || "";
+    const status = $("accountCreateStatus");
+    const submitButton = $("createMemberAccountButton");
+
+    if (!memberId) {
+        if (status) status.textContent = "Vui lòng chọn thành viên cần liên kết.";
+        return;
+    }
+
+    if (!email) {
+        if (status) status.textContent = "Vui lòng nhập email.";
+        return;
+    }
+
+    if (password.length < 6) {
+        if (status) status.textContent = "Mật khẩu phải có ít nhất 6 ký tự.";
+        return;
+    }
+
+    const linkedMember = getMember(memberId);
+    if (!linkedMember) {
+        if (status) status.textContent = "Không tìm thấy hồ sơ thành viên đã chọn.";
+        return;
+    }
+
+    if (status) status.textContent = "Đang tạo tài khoản...";
+    if (submitButton) submitButton.disabled = true;
+
+    let createdUser = null;
+
+    try {
+        // Auth phụ tạo tài khoản mới, không thay đổi phiên đăng nhập của Admin.
+        const credential = await createUserWithEmailAndPassword(
+            accountCreatorAuth,
+            email,
+            password
+        );
+
+        createdUser = credential.user;
+
+        // Hồ sơ này liên kết UID đăng nhập với hồ sơ thành viên trong gia phả.
+        await setDoc(
+            doc(db, "roles", createdUser.uid),
+            {
+                role: "member",
+                memberId: String(memberId),
+                email,
+                createdAt: new Date().toISOString()
+            }
+        );
+
+        await signOut(accountCreatorAuth);
+
+        if (status) {
+            status.textContent =
+                `Đã tạo tài khoản cho ${linkedMember.fullName || "thành viên"} (${email}).`;
+        }
+
+        $("memberAccountForm")?.reset();
+        renderAccountMemberOptions();
+
+    } catch (error) {
+        console.error("Create member account error:", error);
+
+        // Nếu không tạo được hồ sơ role trên Firestore, xóa Auth account
+        // vừa tạo để tránh tài khoản đăng nhập nhưng chưa được liên kết.
+        if (createdUser) {
+            try {
+                await deleteDoc(doc(db, "roles", createdUser.uid));
+            } catch (roleCleanupError) {
+                console.error("Không thể xóa hồ sơ role chưa hoàn tất:", roleCleanupError);
+            }
+
+            try {
+                await deleteUser(createdUser);
+            } catch (cleanupError) {
+                console.error("Không thể hoàn tác tài khoản vừa tạo:", cleanupError);
+            }
+        }
+
+        try {
+            await signOut(accountCreatorAuth);
+        } catch (signOutError) {
+            console.error("Không thể đóng phiên tạo tài khoản:", signOutError);
+        }
+
+        const messages = {
+            "auth/email-already-in-use": "Email này đã được sử dụng.",
+            "auth/invalid-email": "Địa chỉ email không hợp lệ.",
+            "auth/weak-password": "Mật khẩu quá yếu. Hãy dùng ít nhất 6 ký tự.",
+            "auth/operation-not-allowed": "Firebase Authentication chưa bật phương thức Email/Password.",
+            "permission-denied": "Firestore không cho phép tạo hồ sơ tài khoản trong collection roles. Cần kiểm tra Security Rules."
+        };
+
+        if (status) {
+            status.textContent =
+                messages[error.code] ||
+                error.message ||
+                "Không thể tạo tài khoản. Vui lòng thử lại.";
+        }
+    } finally {
+        if (submitButton) submitButton.disabled = false;
+    }
+}
+
+
 function setupButtons() {
+    $("memberAccountForm")?.addEventListener(
+        "submit",
+        handleCreateMemberAccount
+    );
+
+    renderAccountMemberOptions();
+
+    // Điều khiển sidebar dạng ngăn kéo trên điện thoại.
+    const menuButton = document.querySelector(".mobile-menu-button");
+    const sidebarBackdrop = $("sidebarBackdrop");
+
+    const closeMobileSidebar = () => {
+        document.body.classList.remove("sidebar-open");
+        menuButton?.setAttribute("aria-expanded", "false");
+    };
+
+    menuButton?.addEventListener("click", () => {
+        const isOpen = document.body.classList.toggle("sidebar-open");
+        menuButton.setAttribute("aria-expanded", String(isOpen));
+    });
+
+    sidebarBackdrop?.addEventListener("click", closeMobileSidebar);
+
+    document.addEventListener("keydown", event => {
+        if (event.key === "Escape") closeMobileSidebar();
+    });
+
+    document.querySelectorAll(".sidebar .nav-link").forEach(link => {
+        link.addEventListener("click", closeMobileSidebar);
+    });
+
     $("addMemberButton")?.addEventListener("click", () => {
         if (!isAdmin()) {
             alert("Chỉ quản trị viên mới được thêm thành viên.");
@@ -2506,6 +2680,10 @@ onAuthStateChanged(auth, async user => {
         sessionStorage.setItem("kennyLoggedIn", "true");
         sessionStorage.setItem("kennyUserId", user.uid);
         sessionStorage.setItem("kennyUserRole", role);
+        sessionStorage.setItem(
+            "kennyCurrentMemberId",
+            role === "member" ? (roleSnapshot.data()?.memberId || "") : ""
+        );
 
         if (firebaseInitialized) return;
 

@@ -35,14 +35,21 @@ loginForm.addEventListener("submit", async function (event) {
         const roleRef = doc(db, "roles", user.uid);
         const roleSnapshot = await getDoc(roleRef);
 
-        const role = roleSnapshot.exists()
-            && roleSnapshot.data().role === "admin"
+        const roleData = roleSnapshot.exists()
+            ? roleSnapshot.data()
+            : {};
+
+        const role = roleData.role === "admin"
             ? "admin"
             : "member";
 
         sessionStorage.setItem("kennyLoggedIn", "true");
         sessionStorage.setItem("kennyUserRole", role);
         sessionStorage.setItem("kennyUserId", user.uid);
+        sessionStorage.setItem(
+            "kennyCurrentMemberId",
+            role === "member" ? (roleData.memberId || "") : ""
+        );
 
         window.location.href = "family.html";
 

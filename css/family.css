@@ -1666,3 +1666,126 @@ a {
         padding: 12px 0;
     }
 }
+
+
+/* =====================================================
+   ADDITIONAL: MEMBER ACCOUNT FORM + MOBILE SIDEBAR DRAWER
+   Chỉ bổ sung cho hai yêu cầu mới, giữ nguyên giao diện hiện tại.
+   ===================================================== */
+
+.account-creation-form {
+    margin-top: 18px;
+}
+
+.account-create-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 18px;
+}
+
+.account-create-status {
+    min-width: 0;
+    color: var(--green);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.account-create-actions button:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.sidebar-backdrop {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .sidebar {
+        position: fixed;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        height: 100dvh;
+        width: min(280px, 86vw);
+        min-width: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        transform: translateX(-105%);
+        visibility: hidden;
+        transition:
+            transform 0.25s ease,
+            visibility 0.25s ease;
+        z-index: 1002;
+        box-shadow: 12px 0 32px rgba(12, 30, 55, 0.2);
+    }
+
+    body.sidebar-open {
+        overflow: hidden;
+    }
+
+    body.sidebar-open .sidebar {
+        transform: translateX(0);
+        visibility: visible;
+    }
+
+    .sidebar-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: rgba(12, 25, 43, 0.48);
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+            opacity 0.25s ease,
+            visibility 0.25s ease;
+        z-index: 1001;
+    }
+
+    body.sidebar-open .sidebar-backdrop {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+    }
+
+    .mobile-menu-button {
+        flex: 0 0 38px;
+        width: 38px;
+        height: 38px;
+        min-width: 38px;
+        font-size: 19px;
+        cursor: pointer;
+        touch-action: manipulation;
+    }
+
+    .sidebar .nav-link {
+        min-height: 46px;
+    }
+
+    .account-create-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .account-create-actions .primary-button {
+        width: 100%;
+        min-height: 42px;
+    }
+}
+
+@media (max-width: 480px) {
+    .account-creation-panel {
+        padding: 16px;
+    }
+
+    .account-create-status {
+        font-size: 11px;
+    }
+}

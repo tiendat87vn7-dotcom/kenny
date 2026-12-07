@@ -14,9 +14,15 @@
 </head>
 <body>
 
+<script>
+    if (sessionStorage.getItem("kennyLoggedIn") !== "true") {
+        window.location.href = "index.html";
+    }
+</script>
+
 <div class="app">
 
-    <aside class="sidebar">
+    <aside class="sidebar" id="sidebarMenu">
         <div class="brand">
             <div class="brand-logo">K</div>
             <div class="brand-text">
@@ -72,11 +78,19 @@
         <div class="sidebar-version">KENNY FAMILY TREE · VERSION 1.0</div>
     </aside>
 
+    <button
+        type="button"
+        class="sidebar-backdrop"
+        id="sidebarBackdrop"
+        aria-label="Đóng menu"
+        tabindex="-1"
+    ></button>
+
     <main class="main-content">
 
         <header class="topbar">
             <div class="topbar-left">
-                <button class="mobile-menu-button" type="button" aria-label="Menu">☰</button>
+                <button class="mobile-menu-button" type="button" aria-label="Mở menu" aria-expanded="false" aria-controls="sidebarMenu">☰</button>
                 <div>
                     <div class="breadcrumb">KENNY <span>/</span> <b id="breadcrumbName">DASHBOARD</b></div>
                     <h1 id="pageTitle">Dashboard</h1>
@@ -496,6 +510,62 @@
                 </div>
             </div>
             
+            <div class="panel settings-panel account-creation-panel" id="memberAccountPanel" hidden>
+                <div class="permission-heading">
+                    <div>
+                        <h3>Tạo tài khoản thành viên</h3>
+                        <p>Tạo thông tin đăng nhập và liên kết với hồ sơ gia phả có sẵn.</p>
+                    </div>
+                    <span class="admin-only-tag">ADMIN</span>
+                </div>
+
+                <form id="memberAccountForm" class="account-creation-form">
+                    <div class="form-grid">
+                        <div class="form-group full-width">
+                            <label for="accountMemberId">Hồ sơ thành viên</label>
+                            <select id="accountMemberId" required>
+                                <option value="">-- Chọn thành viên --</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="accountEmail">Email đăng nhập</label>
+                            <input
+                                type="email"
+                                id="accountEmail"
+                                autocomplete="off"
+                                placeholder="member@example.com"
+                                required
+                            >
+                        </div>
+
+                        <div class="form-group">
+                            <label for="accountPassword">Mật khẩu tạm thời</label>
+                            <input
+                                type="password"
+                                id="accountPassword"
+                                autocomplete="new-password"
+                                minlength="6"
+                                placeholder="Ít nhất 6 ký tự"
+                                required
+                            >
+                        </div>
+                    </div>
+
+                    <div class="account-create-actions">
+                        <button type="submit" class="primary-button" id="createMemberAccountButton">
+                            Tạo tài khoản
+                        </button>
+                        <p id="accountCreateStatus" class="account-create-status" role="status" aria-live="polite"></p>
+                    </div>
+                </form>
+
+                <p class="permission-footnote">
+                    Mật khẩu được Firebase Authentication quản lý; website không lưu mật khẩu vào Firestore.
+                    Hãy gửi thông tin đăng nhập riêng cho đúng thành viên.
+                </p>
+            </div>
+
             <div class="panel settings-panel" id="backupImportPanel" hidden>
                 <div class="permission-heading">
                     <div>

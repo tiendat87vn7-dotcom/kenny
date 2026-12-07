@@ -7,7 +7,9 @@ import {
     signOut,
     onAuthStateChanged,
     setPersistence,
-    browserLocalPersistence
+    browserLocalPersistence,
+    createUserWithEmailAndPassword,
+    deleteUser
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
 import {
@@ -35,12 +37,22 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
+// Dùng một Firebase Auth instance riêng để Admin tạo tài khoản thành viên
+// mà không làm đăng xuất tài khoản Admin đang sử dụng.
+const accountCreatorApp = initializeApp(
+    firebaseConfig,
+    "kenny-member-account-creator"
+);
+export const accountCreatorAuth = getAuth(accountCreatorApp);
+
 export {
     signInWithEmailAndPassword,
     signOut,
     onAuthStateChanged,
     setPersistence,
     browserLocalPersistence,
+    createUserWithEmailAndPassword,
+    deleteUser,
     doc,
     getDoc,
     collection,
