@@ -1,4 +1,3 @@
-
 import {
     auth,
     db,
@@ -14,30 +13,43 @@ const loginForm = document.getElementById("loginForm");
 loginForm.addEventListener("submit", async function (event) {
     event.preventDefault();
 
-    const username = document.getElementById("username").value.trim().toLowerCase();
-    const email = `${username}@login.kenny.invalid`;
+    const identifier = document.getElementById("username").value.trim();
     const password = document.getElementById("password").value;
     const error = document.getElementById("loginError");
 
     error.textContent = "";
 
-    if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
-        error.textContent = "Tên đăng nhập phải có 3–30 ký tự: chữ cái không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.";
+    if (!identifier) {
+        error.textContent = "Vui lòng nhập email hoặc tên đăng nhập.";
         return;
     }
 
+    // Tương thích cả hai cách đăng nhập:
+    // - Email Admin cũ: dùng nguyên email đã đăng ký trên Firebase.
+    // - Username mới: chuyển thành email nội bộ của Kenny.
+    let loginEmail = identifier;
+
+    if (!identifier.includes("@")) {
+        const username = identifier.toLowerCase();
+
+        if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
+            error.textContent = "Tên đăng nhập phải có 3–30 ký tự: chữ cái không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.";
+            return;
+        }
+
+        loginEmail = `${username}@login.kenny.invalid`;
+    }
+
     try {
-        // Giữ phiên đăng nhập sau khi đóng và mở lại trình duyệt.
         await setPersistence(auth, browserLocalPersistence);
 
         const credential = await signInWithEmailAndPassword(
             auth,
-            email,
+            loginEmail,
             password
         );
 
         const user = credential.user;
-
         const roleRef = doc(db, "roles", user.uid);
         const roleSnapshot = await getDoc(roleRef);
 
@@ -45,9 +57,7 @@ loginForm.addEventListener("submit", async function (event) {
             ? roleSnapshot.data()
             : {};
 
-        const role = roleData.role === "admin"
-            ? "admin"
-            : "member";
+        const role = roleData.role === "admin" ? "admin" : "member";
 
         sessionStorage.setItem("kennyLoggedIn", "true");
         sessionStorage.setItem("kennyUserRole", role);
@@ -62,10 +72,16 @@ loginForm.addEventListener("submit", async function (event) {
     } catch (err) {
         console.error("Login error:", err);
 
-        if (err.code === "auth/invalid-credential") {
-            error.textContent = "Tên đăng nhập hoặc mật khẩu không chính xác.";
+        if (
+            err.code === "auth/invalid-credential" ||
+            err.code === "auth/wrong-password" ||
+            err.code === "auth/user-not-found"
+        ) {
+            error.textContent = "Email/tên đăng nhập hoặc mật khẩu không chính xác.";
         } else if (err.code === "auth/invalid-email") {
-            error.textContent = "Tên đăng nhập không hợp lệ. Chỉ dùng chữ cái, số, dấu chấm, gạch dưới hoặc gạch ngang.";
+            error.textContent = "Email hoặc tên đăng nhập không hợp lệ.";
+        } else if (err.code === "auth/too-many-requests") {
+            error.textContent = "Bạn đã thử đăng nhập quá nhiều lần. Vui lòng đợi một lúc rồi thử lại.";
         } else {
             error.textContent = "Đăng nhập thất bại. Vui lòng thử lại.";
         }
